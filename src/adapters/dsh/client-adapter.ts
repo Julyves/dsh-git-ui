@@ -10,7 +10,7 @@
  *   - `onEvent` / `effect`：直接映射 Cordis 同名方法
  */
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
-import type { ClientPlatform, LocaleDicts, RemoteContribution, GitInjected, GitRemoteLike } from '../../contracts/client-platform.ts'
+import type { ClientPlatform, LocaleDicts, GitInjected, GitRemoteLike } from '../../contracts/client-platform.ts'
 
 /**
  * Cordis Context 的结构化切片。
@@ -50,18 +50,15 @@ export interface DshClientContext {
   }
   /** 国际化服务。 */
   locale: {
-    register(namespace: string, dictionaries: LocaleDicts): void
+    /**
+     * 注册字典，返回撤销本次注册的 disposer。
+     *
+     * 真实 dsh 签名（0.2.2-rc.5，packages/client/locale/src/client/index.ts:393-435）
+     * 返回 `() => void`；同一 (namespace, locale) 重复注册会抛
+     * `locale namespace "git" already has locale "zh"`（:419-423）。
+     */
+    register(namespace: string, dictionaries: LocaleDicts): () => void
   }
-}
-
-/**
- * 将我们的 `RemoteContribution` 转换为 dsh 的 `TypertRemoteContribution`。
- *
- * 当前两者结构相同（字段一一对应），直接透传。若未来 typert 协议变更，
- * 在此处做字段映射。
- */
-function toTypertContribution(ours: RemoteContribution): TypertRemoteContribution {
-  return ours as TypertRemoteContribution
 }
 
 /**
@@ -76,12 +73,17 @@ function toTypertContribution(ours: RemoteContribution): TypertRemoteContributio
 export function adaptDshClientContext(ctx: DshClientContext): ClientPlatform {
   return {
     registerLocale(namespace, dicts) {
-      ctx.locale.register(namespace, dicts)
+      // 必须把 disposer 交给调用方（最终由 platform.effect 收集）：丢弃返回值
+      // 会让字典在 fiber 卸载后仍留在 locale 服务里，fiber 重跑时第二次
+      // register 因重复注册同步抛错（见 DshClientContext.locale.register 注释）。
+      return ctx.locale.register(namespace, dicts)
     },
 
     async mountRemoteAndGetService(contribution, namespace) {
       // 挂载 Remote 贡献（主 fiber 内执行，仅调用 $mount 方法本身）
-      await ctx.remote.$mount(toTypertContribution(contribution))
+      // 直接传递：`RemoteContribution` 必须逐字段满足真实 `TypertRemoteContribution`，
+      // 形状漂移由 `tests/contract-guard.spec.ts` 的编译期强断言拦截（无需 as 强转）。
+      await ctx.remote.$mount(contribution)
       if (namespace !== 'gitInfo') {
         throw new Error(`adaptDshClientContext: 未知命名空间 "${namespace}"`)
       }

@@ -2,8 +2,8 @@
 
 
 /**
- * Global styles for pseudo-class interactions (inline styles can't express
- * :hover/:focus-visible). Injected once per document under a plugin-scoped id.
+ * 伪类交互的全局样式（内联样式无法表达
+ * :hover/:focus-visible）。按文档注入一次，使用插件作用域的 id。
  */
 const GLOBAL_CSS_ID = 'dsh-git-ui/styles'
 
@@ -64,7 +64,7 @@ const globalCss = [
   // ── V7 赛博轨道选中态（提交行）────────────────────────────────────────
   // 图轨发光：选中行整条 SVG drop-shadow（单行小面积 filter，开销可忽略）。
   '.dsh-git-ui__graph--glow { filter: drop-shadow(0 0 5px color-mix(in srgb, var(--dsw-alias-state-business-primary) 65%, transparent)); }',
-  // System tab underline: 2px bar below the active tab.
+  // 系统 tab 下划线：当前 tab 下方 2px 的横条。
   '.dsh-git-ui__tab { transition: transform var(--ds-transition-duration-fast) ease-out, color var(--ds-transition-duration-fast) var(--ds-ease-in-out); }',
   '.dsh-git-ui__tab::after { content: ""; position: absolute; right: 0; bottom: 1px; left: 0; height: 2px; border-radius: 2px; background: transparent; transition: background var(--ds-transition-duration-fast) var(--ds-ease-in-out); }',
   '.dsh-git-ui__tab--active::after { background: var(--dsw-alias-state-business-primary); }',
@@ -124,7 +124,7 @@ const globalCss = [
   '.dsh-git-ui__counts-badge:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }',
   '.dsh-git-ui__tool-button:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }',
 
-  // Git center dialog: widen the platform Modal card (headless mode).
+  // Git 中心对话框：加宽平台 Modal 卡片（headless 模式）。
   '.dsh-git-ui__center { width: min(1200px, 100vw); height: min(760px, calc(100vh - 48px)); }',
 
   // 记录中心 turn 卡片头：基础底色走全局类（内联会压掉 :hover 淡底）。
@@ -163,7 +163,7 @@ const globalCss = [
   '}',
 ].join('\n')
 
-/** Ensure the global interaction styles exist (idempotent; browser only). */
+/** 确保全局交互样式存在（幂等；仅浏览器环境）。 */
 export function ensureGlobalCss(): void {
   if (typeof document === 'undefined') return
   if (document.getElementById(GLOBAL_CSS_ID) !== null) return

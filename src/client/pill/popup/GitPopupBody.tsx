@@ -19,7 +19,7 @@ import * as css from '../../styles.ts'
 import { timeAgo, shortTime } from '../../center/shared.ts'
 import { PopRefresher } from './PopRefresher.tsx'
 
-/** Dimmed pill for degraded states（弱化图标锚点 + 说明文字）。 */
+/** 降级状态的变暗 pill（弱化图标锚点 + 说明文字）。 */
 
 export function GitPopupBody({
   view, settings, refresh, openCenter, openRecords, openSettings, onOpenDiff, onOpenCommit, run, query, records, onReclassify, t,

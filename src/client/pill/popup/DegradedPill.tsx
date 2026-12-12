@@ -14,7 +14,7 @@ export function DegradedPill({ label, title, t }: { label: string; title?: strin
 }
 
 /**
- * Popup body (rendered inside the portaled card)。
+ * 弹窗正文（渲染在 portal 出来的卡片内）。
  * 分支管理（切换/新建）已并入本组件：头部内联切换 + 新建行上提；
  * 变更行带 hover 内联操作（暂存/取消/丢弃两步）。
  * 各区块按 `settings.popup` 设置驱动显隐；头部徽章沿 `settings.pill`。

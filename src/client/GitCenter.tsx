@@ -1,18 +1,18 @@
 /**
- * Git center — the IDE-style management panel for one session's repository.
+ * Git 中心——按会话管理其仓库的 IDE 风格管理面板。
  *
- * Three tabs on a system-styled tab bar:
- *   Changes  — grouped lists (staged / unstaged / untracked) with per-file
- *              and bulk stage / unstage / discard, a commit box, and an
- *              inline diff preview for the selected file.
- *   History  — paginated commit list (50/page + load more) with a detail
- *              pane (metadata + file stats) and per-file commit diffs.
- *   Branches — local/remote branch lists, create-and-switch, switch, safe
- *              delete (two-step confirm).
+ * 系统风格 tab 栏上的三个 tab：
+ *   Changes  — 分组列表（已暂存 / 未暂存 / 未跟踪），带按文件
+ *              与批量 stage / unstage / discard、提交框，以及
+ *              选中文件的内联 diff 预览。
+ *   History  — 分页提交列表（50/页 + 加载更多），带详情
+ *              面板（元数据 + 文件统计）和按文件的提交 diff。
+ *   Branches — 本地/远程分支列表、创建并切换、切换、安全
+ *              删除（两步确认）。
  *
- * Feedback: successes are transient system Toasts; errors are a dismissible
- * in-panel banner. Discard/delete are destructive and require a second click
- * within 3s.
+ * 反馈：成功是短暂的系统 Toast；错误是可关闭的
+ * 面板内横幅。discard/delete 是破坏性操作，需在 3s 内
+ * 二次点击确认。
  *
  * 纯壳：tab 路由 + execute + 顶栏 + 三 panel 挂载。各 tab 实现拆至
  * center/changes/ 与 center/history/；共享类型/常量在 center/shared.ts。
@@ -76,7 +76,7 @@ export function GitCenter({
     if (historyFileRequest !== null) setTab('changes')
   }, [historyFileRequest])
 
-  /** Execute a management action with shared busy/feedback/toast handling. */
+  /** 执行管理操作，共用忙碌/反馈/toast 处理。 */
   const execute = async (action: GitAction, successText: string): Promise<boolean> => {
     if (busy) return false
     setBusy(true)
@@ -119,7 +119,7 @@ export function GitCenter({
   const branchLabel = snapshot.branch !== null ? snapshot.branch : `(${t('pill.detached')})`
 
   return (
-    <Modal open={open} onClose={closeCenter} title={t('center.title')} closeLabel={t('center.close')} headless className="dsh-git-ui__center">
+    <Modal open={open} onClose={closeCenter} title={t('center.title')} headless className="dsh-git-ui__center">
       <div style={css.centerShell}>
         {/* 顶栏 = 功能域：左 tab 组 + 右工具组（分支上下文 + 关闭），标题行已移除以让出内容区 */}
         <div style={css.topBar}>

@@ -1,4 +1,4 @@
-/** `git` namespace dictionaries (zh is the key-set source of truth). */
+/** `git` 命名空间字典（zh 是键集合的事实来源）。 */
 
 export const zh = {
   'pill.branch': '分支',
@@ -255,7 +255,7 @@ export const en: Record<GitKey, string> = {
   'work.group.sibling': 'Other sessions',
   'work.group.external': 'External',
   'work.group.turnInternal': 'This turn',
-  // Session view (records v2) — the unit shifts from turn to working session
+  // 会话视图（records v2）——单位从 turn 变为工作时段
   'work.summary': '{sessions} sessions · {files} files · {dirty} dirty',
   'work.filter.all': 'All',
   'work.noChange': 'No changes',

@@ -1,11 +1,11 @@
 /**
- * Hand-written Typert Remote contribution for the gitInfo namespace.
+ * 手写的 gitInfo 命名空间 Typert Remote contribution。
  *
- * The host side exposes `gitInfo/snapshot` through SRC discovery (decorator
- * metadata); the browser side must mount an equivalent strict contribution
- * (requireStrictDescriptor enforces zod codecs), so the schemas here mirror
- * `src/host/types.ts` by hand. `tests/client/remote.spec.ts` keeps the two in
- * sync by parsing host-typed samples through these schemas.
+ * host 侧通过 SRC 发现（装饰器元数据）暴露 `gitInfo/snapshot`；
+ * 浏览器侧必须挂载一份等价的严格 contribution
+ * （requireStrictDescriptor 会强制启用 zod codec），因此这里的 schema
+ * 手工镜像 `src/host/types.ts`。`tests/client/remote.spec.ts` 通过
+ * 用这些 schema 解析 host 类型的样本，使两侧保持同步。
  */
 import { z } from 'zod'
 import type { RemoteContribution } from '../contracts/client-platform.ts'
@@ -80,7 +80,7 @@ export const gitSnapshotRequestSchema = z.object({
   sessionId: z.string(),
 })
 
-/** One management action (mirrors `GitAction` in src/host/types.ts). */
+/** 一个管理操作（镜像 `src/host/types.ts` 中的 `GitAction`）。 */
 export const gitActionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('stage'), paths: z.array(z.string()) }),
   z.object({ kind: z.literal('stage-all') }),
@@ -220,7 +220,7 @@ export const gitPresetResultSchema = z.object({
   value: gitUISettingsSchema.nullable(),
 })
 
-/** The contribution mounted into `ctx.remote` by the client plugin body. */
+/** 由客户端插件主体挂载进 `ctx.remote` 的 contribution。 */
 export const gitInfoRemote: RemoteContribution = {
   package: 'dsh-git-ui',
   descriptors: [
@@ -230,9 +230,9 @@ export const gitInfoRemote: RemoteContribution = {
       namespace: 'gitInfo',
       method: 'snapshot',
       invocation: { kind: 'direct' },
-      // Mirrors the host SRC descriptor: the trailing `signal` parameter is
-      // the cancellation slot, so an aborted call also stops the host-side
-      // git runs instead of letting them finish.
+      // 镜像 host 的 SRC 描述符：末尾的 `signal` 参数是
+      // 取消 slot，因此被中止的调用也会停止 host 侧的
+      // git 运行，而不是让它们跑完。
       cancellation: { parameter: 'signal' },
       parameters: [
         {
@@ -242,14 +242,14 @@ export const gitInfoRemote: RemoteContribution = {
           codec: {
             mode: 'strict',
             typeSymbol: 'dsh-git-ui/types#GitSnapshotRequest',
-            schema: gitSnapshotRequestSchema,
+            create: () => gitSnapshotRequestSchema,
           },
         },
       ],
       result: {
         mode: 'strict',
         typeSymbol: 'dsh-git-ui/types#GitSnapshotResult',
-        schema: gitSnapshotResultSchema,
+        create: () => gitSnapshotResultSchema,
       },
     },
     {
@@ -267,14 +267,14 @@ export const gitInfoRemote: RemoteContribution = {
           codec: {
             mode: 'strict',
             typeSymbol: 'dsh-git-ui/types#GitActionRequest',
-            schema: gitActionRequestSchema,
+            create: () => gitActionRequestSchema,
           },
         },
       ],
       result: {
         mode: 'strict',
         typeSymbol: 'dsh-git-ui/types#GitActionResult',
-        schema: gitActionResultSchema,
+        create: () => gitActionResultSchema,
       },
     },
     {
@@ -292,14 +292,14 @@ export const gitInfoRemote: RemoteContribution = {
           codec: {
             mode: 'strict',
             typeSymbol: 'dsh-git-ui/types#GitQueryRequest',
-            schema: gitQueryRequestSchema,
+            create: () => gitQueryRequestSchema,
           },
         },
       ],
       result: {
         mode: 'strict',
         typeSymbol: 'dsh-git-ui/types#GitQueryResponse',
-        schema: gitQueryResponseSchema,
+        create: () => gitQueryResponseSchema,
       },
     },
     {
@@ -316,14 +316,14 @@ export const gitInfoRemote: RemoteContribution = {
           codec: {
             mode: 'strict',
             typeSymbol: 'dsh-git-ui/types#GitStorageReadRequest',
-            schema: gitStorageReadRequestSchema,
+            create: () => gitStorageReadRequestSchema,
           },
         },
       ],
       result: {
         mode: 'strict',
         typeSymbol: 'dsh-git-ui/types#GitStorageReadResult',
-        schema: gitStorageReadResultSchema,
+        create: () => gitStorageReadResultSchema,
       },
     },
     {
@@ -340,14 +340,14 @@ export const gitInfoRemote: RemoteContribution = {
           codec: {
             mode: 'strict',
             typeSymbol: 'dsh-git-ui/types#GitStorageWriteRequest',
-            schema: gitStorageWriteRequestSchema,
+            create: () => gitStorageWriteRequestSchema,
           },
         },
       ],
       result: {
         mode: 'strict',
         typeSymbol: 'dsh-git-ui/types#GitStorageWriteResult',
-        schema: gitStorageWriteResultSchema,
+        create: () => gitStorageWriteResultSchema,
       },
     },
     {
@@ -364,14 +364,14 @@ export const gitInfoRemote: RemoteContribution = {
           codec: {
             mode: 'strict',
             typeSymbol: 'dsh-git-ui/types#GitPresetRequest',
-            schema: gitPresetRequestSchema,
+            create: () => gitPresetRequestSchema,
           },
         },
       ],
       result: {
         mode: 'strict',
         typeSymbol: 'dsh-git-ui/types#GitPresetResult',
-        schema: gitPresetResultSchema,
+        create: () => gitPresetResultSchema,
       },
     },
   ],

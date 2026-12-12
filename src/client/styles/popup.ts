@@ -2,7 +2,7 @@
 import type { CSSProperties } from 'react'
 
 
-/** Popup panel: fixed-position card (top/left come from the anchor math). */
+/** 弹窗面板：固定定位卡片（top/left 来自锚点计算）。 */
 export const popup: CSSProperties = {
   position: 'fixed',
   zIndex: 1100,
@@ -346,7 +346,7 @@ export const checkedAt: CSSProperties = {
 }
 
 
-/** Text button inside the popup (refresh). */
+/** 弹窗内的文本按钮（刷新）。 */
 export const refreshButton: CSSProperties = {
   border: 0,
   background: 'transparent',
@@ -359,7 +359,7 @@ export const refreshButton: CSSProperties = {
 }
 
 
-/** Inline error banner (panel-level; stays until dismissed or next action). */
+/** 内联错误横幅（面板级；保持到被关闭或执行下一操作）。 */
 export const feedbackError: CSSProperties = {
   display: 'flex',
   alignItems: 'flex-start',

@@ -1,27 +1,27 @@
 /**
- * Per-session Git view controller (React-free object layer).
- * Lifecycle: `ensure()` on first mount, single-flight `refresh()`, polling at
- * the interval the host snapshot carries (0 disables), `resync()` on
- * connection reset, `dispose()` on slot teardown (clears the timer and
- * rejects nothing — in-flight work settles into a withdrawn view).
+ * 按会话的 Git 视图 controller（不依赖 React 的对象层）。
+ * 生命周期：首次挂载时 `ensure()`，单飞的 `refresh()`，按 host 快照
+ * 携带的间隔轮询（0 表示禁用），连接重置时 `resync()`，slot 拆除时
+ * `dispose()`（清除定时器且不拒绝任何 Promise——进行中的工作会
+ * 落在一个已撤回的视图上）。
  */
 import type { GitActionResult, GitActionRequest, GitQueryRequest } from '../host/types.ts'
 import type { GitObservable, GitView, GitRemoteLike, GitQueryOutcome } from '../contracts/client-platform.ts'
 
-// Re-export for backward compatibility — 其他模块仍可从 controller 导入这些类型
+// 为向后兼容而重新导出 — 其他模块仍可从 controller 导入这些类型
 export type { GitObservable, GitView, GitRemoteLike, GitQueryOutcome } from '../contracts/client-platform.ts'
 export type { RemoteEnvelope as GitRemoteEnvelope } from '../contracts/client-platform.ts'
 
-/** Failure codes that mean "no working directory to watch" — degrade to a
- * low-frequency probe instead of a normal poll. */
+/** 表示「没有可监视的工作目录」的失败码——降级为低频率探针，
+ * 而不是正常轮询。 */
 const TERMINAL_CODES: ReadonlySet<string> = new Set(['cwd-unavailable', 'session-not-found'])
 
-/** Fallback poll interval while no snapshot has been received yet (ms). */
+/** 尚未收到任何快照时的兜底轮询间隔（ms）。 */
 const DEFAULT_POLL_MS = 30_000
 
-/** Probe interval for the no-cwd state: the session may gain a working
- * directory later (workspace selection, host-side session update) without a
- * slot remount, so keep a cheap retry instead of parking forever. */
+/** no-cwd 状态的探针间隔：会话之后可能获得工作目录
+ * （选择工作区、host 侧会话更新），而不会重新挂载 slot，
+ * 因此保留一次廉价的 retry，而不是永久停摆。 */
 const NO_CWD_POLL_MS = 60_000
 
 export class GitController implements GitObservable<GitView> {
@@ -46,13 +46,13 @@ export class GitController implements GitObservable<GitView> {
     return this.view
   }
 
-  /** Load once on first mount (cold) or after a terminal no-cwd state. */
+  /** 首次挂载（cold）或处于终态 no-cwd 之后加载一次。 */
   ensure(): void {
     if (this.view.state !== 'cold' && this.view.state !== 'no-cwd') return
     void this.refresh()
   }
 
-  /** Single-flight refresh; shares the in-flight request when busy. */
+  /** 单飞刷新；忙碌时共享进行中的请求。 */
   refresh(): Promise<void> {
     if (this.inflight !== undefined) return this.inflight
     if (this.disposed) return Promise.resolve()
@@ -60,9 +60,9 @@ export class GitController implements GitObservable<GitView> {
     this.inflight = this.remote.snapshot({ sessionId: this.sessionId })
       .then((result) => {
         if (this.disposed) return
-        // RPC envelope: `result.ok` is the transport/gateway outcome; the
-        // business GitSnapshotResult (ok/value or ok/error) sits in
-        // `result.value`.
+        // RPC 信封：`result.ok` 是传输/网关层的结果；业务层的
+        // GitSnapshotResult（ok/value 或 ok/error）位于
+        // `result.value`。
         if (!result.ok) {
           const detail = [result.error.code, result.error.message].filter(Boolean).join(': ')
           this.setView({ state: 'error', error: { code: 'git-unavailable', detail: detail || 'rpc failure' } })
@@ -73,16 +73,16 @@ export class GitController implements GitObservable<GitView> {
           this.pollMs = inner.value.refreshIntervalMs
           this.setView({ state: 'ready', snapshot: inner.value })
         } else if (TERMINAL_CODES.has(inner.error.code)) {
-          // Terminal no-cwd view: the finally-branch schedules the low-
-          // frequency probe (schedulePoll), so no explicit stop here.
+          // 终态 no-cwd 视图：finally 分支会调度低频率
+          // 探针（schedulePoll），因此这里无需显式停止。
           this.setView({ state: 'no-cwd' })
         } else {
           this.setView({ state: 'error', error: inner.error })
         }
       })
       .catch(() => {
-        // Transport failure: surface an error view and keep polling so the
-        // state recovers automatically.
+        // 传输失败：呈现错误视图并继续轮询，以便
+        // 状态自动恢复。
         if (this.disposed) return
         this.setView({ state: 'error', error: { code: 'git-unavailable', detail: 'transport failure' } })
       })
@@ -93,26 +93,26 @@ export class GitController implements GitObservable<GitView> {
     return this.inflight
   }
 
-  /** Re-sync after a connection reset (reconnect). */
+  /** 连接重置（重连）后重新同步。 */
   resync(): void {
-    // no-cwd is skipped: the low-frequency probe already covers recovery,
-    // and a reconnect alone does not create a working directory.
+    // 跳过 no-cwd：低频率探针已覆盖恢复路径，
+    // 且仅凭重连不会产生工作目录。
     if (this.disposed || this.view.state === 'cold' || this.view.state === 'no-cwd') return
     void this.refresh()
   }
 
   /**
-   * Run one management action. On success the host returns a fresh snapshot
-   * which becomes the view immediately (no waiting for the next poll); the
-   * returned result lets the caller show operation feedback. Shares the
-   * single-flight slot with refresh, so an action never overlaps a poll.
+   * 执行一个管理操作。成功后 host 返回新鲜快照，
+   * 它立即成为视图（无需等待下一轮轮询）；返回的
+   * 结果让调用方展示操作反馈。与 refresh 共享
+   * 单飞 slot，因此操作绝不会与轮询重叠。
    */
   run(action: GitActionRequest['action']): Promise<GitActionResult> {
     if (this.inflight !== undefined) return this.inflight.then(() => this.run(action))
     if (this.disposed) return Promise.resolve({ ok: false, error: { code: 'git-error', message: 'controller disposed' } })
-    // Deliberately no loading view here: an operation must not blank the
-    // pill/panel while it runs — the UI shows its own busy state, and a
-    // failure keeps the current view for context.
+    // 此处刻意不设 loading 视图：操作执行期间不得让
+    // pill/panel 变空——UI 自己展示忙碌状态，而
+    // 失败时保留当前视图以维持上下文。
     const promise = this.remote.run({ sessionId: this.sessionId, action })
       .then((result) => {
         if (this.disposed) return { ok: false, error: { code: 'git-error', message: 'controller disposed' } } as GitActionResult
@@ -128,8 +128,8 @@ export class GitController implements GitObservable<GitView> {
         } else if (TERMINAL_CODES.has(inner.error.code)) {
           this.setView({ state: 'no-cwd' })
         }
-        // Other failures keep the current view (context for the panel); the
-        // error rides back to the caller for display.
+        // 其他失败保留当前视图（作为面板的上下文）；
+        // 错误回传给调用方用于展示。
         return inner
       })
       .catch((error: unknown) => {
@@ -148,9 +148,9 @@ export class GitController implements GitObservable<GitView> {
   }
 
   /**
-   * Run one read-only query (history / diff / show / branches). The view is
-   * untouched — the result goes straight back to the caller. Queues behind
-   * any in-flight refresh/run like everything else (single-flight).
+   * 执行一次只读查询（history / diff / show / branches）。视图
+   * 不受影响——结果直接返回给调用方。与其它一切操作一样
+   * 排队在任何进行中的 refresh/run 之后（单飞）。
    */
   query(query: GitQueryRequest['query']): Promise<GitQueryOutcome> {
     if (this.inflight !== undefined) return this.inflight.then(() => this.query(query))
@@ -176,7 +176,7 @@ export class GitController implements GitObservable<GitView> {
     return promise
   }
 
-  /** Tear down: stop the timer; in-flight work settles into a no-op. */
+  /** 拆除：停止定时器；进行中的工作会落到 no-op。 */
   dispose(): void {
     this.disposed = true
     this.stopPolling()
@@ -185,8 +185,8 @@ export class GitController implements GitObservable<GitView> {
   private schedulePoll(): void {
     this.stopPolling()
     if (this.disposed || this.pollMs <= 0 || this.view.state === 'cold') return
-    // no-cwd keeps a low-frequency probe so a later cwd arrival recovers
-    // without a remount; every other state polls at the snapshot interval.
+    // no-cwd 保留低频率探针，以便之后 cwd 到达时无需重新挂载
+    // 即可恢复；其他每个状态都按快照间隔轮询。
     const interval = this.view.state === 'no-cwd' ? NO_CWD_POLL_MS : this.pollMs
     this.timer = setTimeout(() => {
       if (this.disposed || this.inflight !== undefined) return

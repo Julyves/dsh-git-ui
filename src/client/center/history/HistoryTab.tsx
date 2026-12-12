@@ -273,7 +273,7 @@ export function HistoryTab({
   // 首次激活：加载过滤树。
   useEffect(() => {
     void loadTree()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- first activation only
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅首次激活
   }, [])
 
   // 过滤变化：换代 + 缓存命中瞬显；不清空旧数据，新数据就位后整体替换旧行，避免空白“闪烁”。
@@ -297,7 +297,7 @@ export function HistoryTab({
       setReachedEnd(cached.total >= 0 && cached.commits.length >= cached.total)
     }
     void loadPage(0, filter)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- filter-driven reload
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 由过滤器驱动的重新加载
   }, [filter])
 
   // 搜索防抖：停止输入 300ms 后才落地为过滤条件。

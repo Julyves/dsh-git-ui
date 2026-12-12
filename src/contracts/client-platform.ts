@@ -90,8 +90,15 @@ export interface SlotEntryDescriptor {
  *   - 返回类型为业务层需要的接口，非宿主原始类型
  */
 export interface ClientPlatform {
-  /** 注册国际化字典。 */
-  registerLocale(namespace: string, dicts: LocaleDicts): void
+  /**
+   * 注册国际化字典。
+   *
+   * 返回 disposer（卸载时撤销本 namespace 的全部 locale），宿主若不提供则返回
+   * void。调用方**必须**把返回值交给 `effect`：dsh 的 locale 服务对同一
+   * (namespace, locale) 重复注册直接抛错，fiber 重跑（HMR / reload）时若不先
+   * 撤销旧字典，第二次 `register` 必炸，插件 apply 失败、Pill 消失。
+   */
+  registerLocale(namespace: string, dicts: LocaleDicts): (() => void) | void
 
   /**
    * 挂载 Remote 贡献并返回命名空间服务对象。
@@ -129,13 +136,26 @@ export interface RemoteContribution {
   readonly descriptors: readonly RemoteMethodDescriptor[]
 }
 
-/** 单条 RPC 方法描述。 */
+/** 单条 RPC 方法描述（镜像 dsh 0.2.2-rc.5 的 `InvocationDescriptor`）。
+ *
+ * 必须与真实协议**逐字段可赋值**：`tests/contract-guard.spec.ts` 里有一句
+ * `const typed: TypertRemoteContribution = gitInfoRemote`，靠 tsc 保证这张
+ * 手写表不会悄悄漂移。加/改字段时同步 dsh 源码
+ * `packages/typert/protocol/src/types.ts` 的 `InvocationDescriptor`。
+ */
 export interface RemoteMethodDescriptor {
   readonly id: string
   readonly service: string
   readonly namespace: string
   readonly method: string
-  readonly invocation: { readonly kind: 'direct' } | { readonly kind: 'context'; readonly context: string; readonly wire: string }
+  /** 服务侧被真正调用的成员名（导出名是别名时才有）。 */
+  readonly implementation?: string
+  /** 仅流式方法声明；单次调用省略。 */
+  readonly mode?: 'stream'
+  readonly invocation:
+    | { readonly kind: 'direct' }
+    /** Context 接收者：wire 字段 + 它自己的 codec（0.2.2-rc.5 起 codec 必填）。 */
+    | { readonly kind: 'context'; readonly context: string; readonly wire: string; readonly codec: RemoteCodecDescriptor }
   readonly cancellation?: { readonly parameter: 'signal' }
   readonly parameters: readonly RemoteParameterDescriptor[]
   readonly result: RemoteCodecDescriptor
@@ -149,9 +169,17 @@ export interface RemoteParameterDescriptor {
   readonly codec: RemoteCodecDescriptor
 }
 
-/** RPC 编解码器描述。 */
+/** RPC codec 描述（镜像 dsh 0.2.2-rc.5 的 `TypertCodec` strict 分支）。
+ *
+ * 关键：strict codec 用**惰性工厂** `create()` 提供 schema，而不是直接持有
+ * schema 实例——`typert.remotes.register` 会校验 `typeof create === 'function'`，
+ * 缺了它 `ctx.remote.$mount()` 直接 reject（插件整个挂不上）。
+ */
 export interface RemoteCodecDescriptor {
   readonly mode: 'strict'
   readonly typeSymbol: string
-  readonly schema: { parse(value: unknown): unknown }
+  /** 惰性工厂：返回带 `parse` 的 schema（zod 实例即可）。 */
+  readonly create: () => { parse(value: unknown): unknown }
+  /** 结果侧解码钩子（缺省时客户端拿原始 JSON，不额外校验）。 */
+  readonly decode?: (value: unknown) => unknown
 }

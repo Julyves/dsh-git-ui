@@ -2,7 +2,7 @@
 import type { CSSProperties } from 'react'
 
 
-// ── Git center (management panel) styles ──────────────────────────────────
+// ── Git 中心（管理面板）样式 ──────────────────────────────────────────────
 
 export const centerShell: CSSProperties = {
   display: 'flex',
@@ -268,7 +268,7 @@ export const commitKbd: CSSProperties = {
 }
 
 
-// ── Git center tabs (system tab spec: 13/16/500, 2px indicator) ───────────
+// ── Git 中心 tab（系统 tab 规范：13/16/500，2px 指示条） ──────────────────
 
 /** Tab 组（role=tablist 容器）：间距与外框由 topBar 提供，自身仅排布。 */
 export const tabs: CSSProperties = {
@@ -293,7 +293,7 @@ export const tab: CSSProperties = {
 }
 
 
-/** Active-tab underline rides a pseudo-element (see global CSS). */
+/** 当前 tab 的下划线由伪元素承载（见全局 CSS）。 */
 export const tabActive: CSSProperties = {
   color: 'var(--dsw-alias-state-business-primary)',
 }

@@ -1,7 +1,7 @@
 /** 分支胶囊样式（pill / dot）。 */
 import type { CSSProperties } from 'react'
 
-/** Pill: compact branch chip, right-aligned in the session header.
+/** Pill：紧凑分支 chip，在会话顶栏右对齐。
  * macOS 式发丝描边（inset 无布局位移）：层 2 淡底 + l2 极细边，比纯底色更挺括。 */
 export const pill: CSSProperties = {
   display: 'inline-flex',
@@ -39,7 +39,7 @@ export const pillBadges: CSSProperties = {
 }
 
 
-/** Dimmed pill for degraded states (no repo / unavailable). */
+/** 降级状态的变暗 pill（无仓库 / 不可用）。 */
 export const pillDimmed: CSSProperties = {
   ...pill,
   opacity: 0.55,
@@ -55,7 +55,7 @@ export const pillDimmedIcon: CSSProperties = {
 }
 
 
-/** Status dot: green when clean, warn when the tree is dirty. */
+/** 状态点：工作树干净时为绿色，脏时为警告色。 */
 export const dot: CSSProperties = {
   flex: 'none',
   width: 8,

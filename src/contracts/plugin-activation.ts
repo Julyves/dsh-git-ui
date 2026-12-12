@@ -60,7 +60,11 @@ export async function activatePlugin(
   deps: PluginDependencies,
   component: unknown,
 ): Promise<GitRemoteLike> {
-  // 1. 注册国际化字典
+  // 1. 注册国际化字典。
+  // effect body 的返回值就是清理器：`registerLocale` 必须把宿主的 disposer
+  // 原样返回，cordis 只收集 function/iterable 返回值（undefined 不会进清理表），
+  // 否则 fiber 重跑（HMR / reload）时第二次注册同一 (namespace, locale) 会因
+  // 重复注册抛错，apply 失败、Pill 消失。
   platform.effect(
     () => platform.registerLocale(LOCALE_NS, deps.locales),
     'dsh-git-ui: dictionaries',
@@ -89,13 +93,11 @@ export async function activatePlugin(
     order: 10,
     locale: LOCALE_NS,
     inject: (sessionId): GitInjected => {
-      // Per-session stable face: the slot runtime may re-invoke the
-      // inject factory on every render, and components depend on the
-      // `refresh` reference staying stable (a fresh arrow function per
-      // call would re-run mount effects and loop: refresh → view
-      // change → re-render → new refresh → refresh …). Cache the face
-      // so the same controller (and its bound refresh/run) is always
-      // handed out per session.
+      // 每会话稳定的接口面：slot 运行时可能在每次渲染时重新调用
+      // inject 工厂，而组件依赖 `refresh` 引用保持稳定（每次调用都
+      // 生成新箭头函数会重跑挂载 effect 并形成循环：refresh → 视图
+      // 变化 → 重新渲染 → 新 refresh → refresh……）。缓存该接口面，
+      // 使每个会话始终拿到同一个 controller（及其绑定的 refresh/run）。
       let face = faces.get(sessionId)
       if (face === undefined) {
         const controller = controllerFor(sessionId)

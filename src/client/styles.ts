@@ -1,15 +1,15 @@
 /**
- * Style constants for the git widget.
+ * git 控件（widget）的样式常量。
  *
- * Colors resolve exclusively through the host theme's `--dsw-alias-*` design
- * tokens (ui-theme design-platform.css), so the widget follows the active
- * light/dark theme automatically — never hard-coded surfaces. Layout mirrors
- * the official primitives: the pill is a 24px `Pill`-style chip, the popup a
- * `Menu`-surface card (border-l1, radius 12, shadow-lv3).
+ * 颜色一律通过 host 主题的 `--dsw-alias-*` 设计 token
+ * （ui-theme design-platform.css）解析，因此控件会自动跟随
+ * 当前浅色/深色主题——绝不硬编码表面样式。布局镜像
+ * 官方 primitives：pill 是 24px 的 `Pill` 风格 chip，弹窗是
+ * `Menu` 浮层卡片（border-l1、radius 12、shadow-lv3）。
  *
- * The popup is a fixed-position card portaled to document.body (see
- * GitPill.tsx) — it must never participate in header layout, otherwise it
- * grows the header and distorts it.
+ * 弹窗是固定定位的卡片，portal 到 document.body（见
+ * GitPill.tsx）——它绝不能参与顶栏布局，否则会把顶栏
+ * 撑大并使其变形。
  */
 
 /** 样式按域拆分到 styles/ 子目录；此处为聚合 barrel，调用方零改动。 */

@@ -8,20 +8,33 @@
  */
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 
-/** 受控全屏对话框：遮罩 + Escape 关闭。 */
-export interface ModalProps {
+/** 受控全屏对话框的公共字段。 */
+interface ModalBaseProps {
   readonly open: boolean
   readonly onClose: () => void
   readonly title: string
-  readonly closeLabel?: string
   readonly description?: string
   readonly children?: ReactNode
   readonly footer?: ReactNode
   readonly className?: string
   readonly contentClassName?: string
-  /** 隐藏默认标题栏（自定义头部时使用）。 */
-  readonly headless?: boolean
 }
+
+/**
+ * 受控全屏对话框：遮罩 + Escape 关闭。
+ *
+ * **判别联合**镜像 dsh 0.2.2-rc.5 的真实形状（`ui-primitives/src/Modal.tsx:28-31`）：
+ *   - `headless: true` → 不渲染默认标题栏，**不接收** `closeLabel`；
+ *   - 非 headless → 关闭按钮的无障碍标签 **`closeLabel` 必填**。
+ *
+ * 之所以精确建模而不是写成「都可选」：宽化会让适配层不得不 `as` 桥接，而 `as`
+ * 会把「宿主改成必填」这类真实破坏变成静默通过。精确建模后，dsh 再改这个联合，
+ * `src/adapters/dsh/ui-primitives.ts` 会在编译期立刻报错。
+ */
+export type ModalProps = ModalBaseProps & (
+  | { readonly headless: true; readonly closeLabel?: never }
+  | { readonly headless?: false; readonly closeLabel: string }
+)
 
 /** 令牌化按钮原子。原生 button 属性透传。 */
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

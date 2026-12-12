@@ -1,15 +1,13 @@
 /**
- * Git status pill + popup. Consumes the injected per-session controller
- * through the framework-standard observable shape: the slot runtime binds the
- * inject face's `hooks.git` observable into a `useGit` selector hook (see
- * bindInjectHooks in dsh-client-web-react), so the component reads the view
- * with `useGit()` instead of subscribing manually. Renders nothing for
- * cold/no-cwd states and a dimmed placeholder for degraded states.
+ * Git 状态 pill + 弹窗。通过框架标准的 observable 形态消费注入的按会话
+ * controller：slot 运行时把 inject 面的 `hooks.git` observable 绑定成
+ * `useGit` 选择器 hook（见 dsh-client-web-react 中的 bindInjectHooks），
+ * 因此组件用 `useGit()` 读取视图，而无需手工订阅。cold/no-cwd 状态渲染
+ * 为空，降级状态渲染为变暗的占位。
  *
- * Layout contract: the popup is a fixed-position card portaled to
- * document.body and anchored to the wrapper's rect — exactly the machinery
- * the host's Menu/HoverCard use. It never participates in header layout, so
- * opening it cannot stretch the header.
+ * 布局契约：弹窗是固定定位的卡片，portal 到 document.body 并锚定到包装
+ * 元素的 rect——与 host 的 Menu/HoverCard 所用机制完全一致。它从不参与
+ * 顶栏布局，因此打开弹窗不会撑开顶栏。
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -31,13 +29,13 @@ import { GitPopupBody } from './pill/popup/GitPopupBody.tsx'
 import { DegradedPill } from './pill/popup/DegradedPill.tsx'
 import * as css from './styles.ts'
 
-// Inject the plugin's interaction styles once (idempotent, browser-only).
+// 只注入一次插件的交互样式（幂等，仅浏览器环境）。
 css.ensureGlobalCss()
 
-// Re-export for backward compatibility
+// 为向后兼容而重新导出
 export type { GitInjected } from '../contracts/client-platform.ts'
 
-/** Selector hook shape the slot runtime binds from `hooks.git`. */
+/** slot 运行时从 `hooks.git` 绑定的选择器 hook 形态。 */
 export type UseGit = <S = GitView>(
   selector?: (view: GitView) => S,
   equality?: (a: S, b: S) => boolean,
@@ -45,19 +43,19 @@ export type UseGit = <S = GitView>(
 
 export type { TurnSignalSnapshot } from './turn-signal.ts'
 
-/** Full props of the git pill entry (framework kit + our inject + locale). */
+/** git pill 入口的完整 props（框架 kit + 本插件的 inject + 语言包）。 */
 export interface GitPillProps extends GitInjected {
-  /** Session scope identity from the standard session kit. */
+  /** 来自标准 session kit 的会话作用域标识。 */
   readonly sessionId: string
-  /** Selector hook bound from `hooks.git` by the slot runtime. */
+  /** 由 slot 运行时从 `hooks.git` 绑定的选择器 hook。 */
   readonly useGit: UseGit
-  /** Standard session kit selector hook (narrowed to the turn signal). */
+  /** 标准 session kit 选择器 hook（收窄为 turn 信号）。 */
   readonly useSession: <S>(selector: (snapshot: TurnSignalSnapshot) => S) => S
-  /** Namespace-bound dictionary accessor. */
+  /** 绑定命名空间的字典访问器。 */
   readonly t: (key: GitKey) => string
 }
 
-// Popup geometry (matches the host Menu/HoverCard portal pattern).
+// 弹窗几何参数（与 host 的 Menu/HoverCard portal 模式一致）。
 const POPUP_WIDTH = 340
 const POPUP_MAX_HEIGHT = 420
 const POPUP_GAP = 6
@@ -65,17 +63,17 @@ const POPUP_GUTTER = 6
 const VIEW_GUTTER = 8
 
 /**
- * The header utility entry: a branch pill that opens a portaled detail popup
- * and the Git center management panel.
+ * 顶栏工具入口：一个分支 pill，用于打开 portal 化的详情弹窗
+ * 以及 Git 中心管理面板。
  */
 export function GitPill({ sessionId, useGit, useSession, refresh, run, query, storageRead, storageWrite, t }: GitPillProps): JSX.Element | null {
-  // The selector hook requires a selector function (with-selector calls it
-  // unconditionally); identity selection reads the whole view snapshot.
+  // 选择器 hook 要求传入选择器函数（with-selector 会无条件调用）；
+  // 恒等选择即读取整个视图快照。
   const view = useGit((view) => view)
-  // Last stable view: while a refresh is in flight the controller reports
-  // 'loading'; render the previous content instead of unmounting (a null
-  // here unmounts the whole entry and makes sibling utilities in the same
-  // seat flicker on every poll).
+  // 最近稳定视图：刷新进行中时 controller 报告
+  // 'loading'；此时渲染上一份内容而不是卸载（此处返回 null
+  // 会卸载整个入口，并让同一座位里的兄弟工具在每次轮询时
+  // 出现闪烁）。
   // 稳定态 = ready 或 error（cold/no-cwd 渲染 null，记忆与否无视觉差）。
   // 旧实现只记忆 ready——「无 Git 仓库」等 error 会话永远不会 ready，
   // 每次 30s 轮询的 loading 相位 pill 整体卸载再重挂载，可见周期性闪烁；
@@ -97,18 +95,18 @@ export function GitPill({ sessionId, useGit, useSession, refresh, run, query, st
     display.state === 'ready' ? display.snapshot.checkedAt : -1,
   )
 
-  // Best-effort activity trigger: an agent turn completing is the most
-  // likely moment the working tree changed, so refresh right away instead of
-  // waiting for the next poll. Polling stays the fallback (external edits,
-  // window-slot misses). The ref starts at the CURRENT count so the mount
-  // kick (below) is not duplicated; a session switch remounts and resets it.
+  // 尽力而为的活动触发：一个 agent turn 完成是最可能
+  // 改动工作树的时刻，因此立即刷新，而不是等待下一轮
+  // 轮询。轮询仍作为兜底（外部编辑、
+  // 窗口 slot 未命中）。ref 以当前计数为初值，避免挂载时的
+  // 首次触发（见下）被重复；切换会话会重新挂载并重置它。
   const turnCount = useSession((s) => completedTurnCount(s))
   const lastTurnRef = useRef(turnCount)
   useEffect(() => {
     if (turnCount <= lastTurnRef.current) return
     lastTurnRef.current = turnCount
     void refresh()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- refresh is per-session stable by contract.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 按契约 refresh 在单个会话内保持稳定。
   }, [turnCount])
 
   const wrapRef = useRef<HTMLSpanElement>(null)
@@ -213,15 +211,15 @@ export function GitPill({ sessionId, useGit, useSession, refresh, run, query, st
   }
 
   useEffect(() => {
-    // First mount only: kick the controller once (single-flight; a cold
-    // controller loads, a no-cwd controller retries). The inject face is
-    // stable per session, so the controller must not be re-kicked on
-    // re-renders — polling takes over after the first snapshot.
+    // 仅首次挂载：触发一次 controller（单飞；cold 的
+    // controller 会加载，no-cwd 的会重试）。inject 面在
+    // 会话内稳定，因此重新渲染时不得再次触发 controller
+    // ——首个快照之后由轮询接管。
     void refresh()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only kick; refresh is per-session stable by contract.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅挂载时触发；按契约 refresh 在单个会话内保持稳定。
   }, [])
 
-  // Anchor the popup to the wrapper rect; re-place on scroll/resize while open.
+  // 将弹窗锚定到包装元素的 rect；打开期间在滚动/缩放时重新定位。
   useLayoutEffect(() => {
     if (!open) {
       setPos(null)
@@ -247,7 +245,7 @@ export function GitPill({ sessionId, useGit, useSession, refresh, run, query, st
     }
   }, [open])
 
-  // Reconcile a popup that opened upward with its measured height.
+  // 对向上打开的弹窗，按其实际测量高度进行校正。
   useLayoutEffect(() => {
     if (!open || pos === null) return
     const h = popRef.current?.offsetHeight ?? POPUP_MAX_HEIGHT
@@ -256,8 +254,8 @@ export function GitPill({ sessionId, useGit, useSession, refresh, run, query, st
     }
   }, [open, pos])
 
-  // Close on outside press or Escape (the popup is portaled to body, so the
-  // wrapper ref can't cover it — check the card ref explicitly too).
+  // 点击外部或按 Escape 关闭（弹窗已 portal 到 body，包装元素的
+  // ref 覆盖不到它——因此还要显式检查卡片 ref）。
   useEffect(() => {
     if (!open) return
     const close = (): void => { setOpen(false); setPos(null) }
@@ -275,7 +273,7 @@ export function GitPill({ sessionId, useGit, useSession, refresh, run, query, st
 
   if (display.state === 'cold' || display.state === 'no-cwd') return null
   if (display.state === 'loading') {
-    // First load only: nothing to show yet.
+    // 仅首次加载：尚无内容可显示。
     return null
   }
   if (display.state === 'error') {
