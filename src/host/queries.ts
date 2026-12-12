@@ -1,25 +1,24 @@
 /**
- * Framework-free read-only query runner (history / diff / show / branches).
+ * 不依赖框架的只读查询执行器（history / diff / show / branches）。
  *
- * Same layering as `core.ts`/`actions.ts`: structural injection, testable
- * against real temporary repositories without a cordis runtime. Every query
- * resolves the workspace once, then runs one or two read-only git commands
- * against the repository root.
+ * 分层与 `core.ts`/`actions.ts` 相同：结构化注入，可对着真实临时仓库
+ * 测试而无需 cordis 运行时。每个查询只解析一次工作区，然后对着
+ * 仓库根目录运行一到两条只读 git 命令。
  */
 import { resolveWorkspace, runCommand, type GitStatusConfig, type SnapshotDeps } from './core.ts'
 import { parseBranchOutput, parseGraphLogOutput, parseNameStatusOutput, parseShowMeta } from './parser.ts'
 import { isSafePath, operationError } from './actions.ts'
 import type { GitBranch, GitQueryRequest, GitQueryResponse } from './types.ts'
 
-/** Machine-readable log format for show queries (no parents). */
+/** show 查询所用的机器可读 log 格式（不含父提交）。 */
 const LOG_FORMAT = '%H%x1f%h%x1f%s%x1f%an%x1f%aI'
 /** 带图的 log 格式（%P = 父提交，%D = ref 装饰）。 */
 const GRAPH_FORMAT = '%H%x1f%h%x1f%s%x1f%an%x1f%aI%x1f%P%x1f%D'
 
-/** History page size cap (and default). 千条级 + 无限滚动。 */
+/** history 分页大小上限（同时是默认值）。千条级 + 无限滚动。 */
 const MAX_HISTORY_LIMIT = 1000
 
-/** A ref is acceptable when non-empty, free of whitespace, and not an option.
+/** ref 非空、不含空白、且不是选项时为可接受。
  * 拒绝以 `-` 开头:会被 git 当**参数**解释——`--output=<file>` 是写文件原语,
  * `--grep` 等可改写查询语义(H5 host 端点契约注入面加固)。 */
 function isValidRef(ref: string): boolean {
@@ -155,7 +154,7 @@ async function historyQuery(
 
 /**
  * 单文件差异（变更界面对照查看用）。
- * staged = --cached；worktree = 工作区对索引；
+ * staged = --cached；worktree = 工作树对索引；
  * 未版本管理文件 worktree 差异为空 → 回退 --no-index 与 /dev/null 对比（退出码 1 视为有差异的成功）。
  * commit = 某次提交中该路径的变更（git show --format= <hash> -- <path>；
  * 根提交 diff 对空树、普通提交对首父——历史页文件树深链用）。

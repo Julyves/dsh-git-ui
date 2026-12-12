@@ -13,7 +13,7 @@
  *   3. `observe(sessionId, changes, now, truncated)` 每轮 snapshot 后;
  *   4. `headAdvanced(sessionId, commitPaths, now)` HEAD 前移时;
  *   5. `assemble(sessionId, deps)` 产出对外记录;
- *   6. `flush(sessionId)` / `flushAll()` / `disposeSession(sessionId)`。
+ *   6. `flush(sessionId)` / `flushAll()`(返回落盘 Promise) / `disposeSession(sessionId)`。
  */
 
 import { ObservationLog, type ObservationPersistence } from './observation.ts'
@@ -191,14 +191,31 @@ export class RecordStore {
     void this.persist(sessionId, state)
   }
 
-  /** 冲刷全部会话(宿主 dispose 时)。 */
-  flushAll(): void {
+  /**
+   * 冲刷全部会话(宿主 dispose 时),**返回落盘完成的 Promise**。
+   *
+   * 为什么返回 Promise:fire-and-forget 的清理器只保证「已开始写盘」,宿主
+   * fiber 卸载/进程退出不会等它完成 → 最后一个去抖窗口的观测会丢。cordis 的
+   * 异步 disposer 会被 await(vendor/cordis/src/fiber.ts:77-93,421-448),
+   * 所以调用方(host/index.ts 的 ctx.effect)可以直接 `await` 本方法。
+   * allSettled:单个会话写失败不阻断其余会话(失败原因已由 persist 内部
+   * 记回 dirty,留给下次补写)。
+   */
+  async flushAll(): Promise<void> {
+    const writes: Promise<void>[] = []
     for (const [sessionId, state] of this.states) {
-      void this.persist(sessionId, state)
+      writes.push(this.persist(sessionId, state))
     }
+    await Promise.allSettled(writes)
   }
 
-  /** 会话离开内存:冲刷并释放状态。 */
+  /** 会话离开内存:冲刷并释放状态。
+   *
+   * 这里保持 fire-and-forget(不返回 Promise):被 `session/disposed` 事件
+   * 回调同步调用,事件系统无法 await;而 disposeAll 路径(宿主卸载)才有
+   * 「进程即将退出、必须等落盘」的语义,由 `flushAll()` 承担。session 离开
+   * 内存后插件仍存活,未完成的写盘会在下一轮/宿主卸载时补写。
+   */
   disposeSession(sessionId: string): void {
     const state = this.states.get(sessionId)
     if (state === undefined) return

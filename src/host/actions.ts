@@ -1,23 +1,21 @@
 /**
- * Framework-free git management operation runner.
+ * 不依赖框架的 git 管理操作执行器。
  *
- * Same layering as `core.ts`: every dependency is injected structurally, the
- * whole flow is testable against real temporary git repositories without a
- * cordis runtime, and `GitStatusService` only adapts host services into the
- * `SnapshotDeps` face.
+ * 分层与 `core.ts` 相同：每个依赖都以结构化方式注入，整条流程可对着真实
+ * 临时 git 仓库测试而无需 cordis 运行时，`GitStatusService` 只负责把
+ * host 服务适配成 `SnapshotDeps` 接口面。
  *
- * Security model: the browser only ever sends a `sessionId` plus
- * repository-relative paths (as listed in a snapshot's `changes`). Paths are
- * validated against the work-tree root (absolute paths and `..` escapes are
- * rejected) and every git invocation uses `--` so a path can never be
- * interpreted as an option. Commands run through the same subprocess adapter
- * as the read-only snapshot flow — no shell is involved.
+ * 安全模型：浏览器始终只发送 `sessionId` 加上仓库相对路径
+ *（即快照 `changes` 中列出的路径）。路径会对着工作树根目录校验
+ *（绝对路径与 `..` 逃逸一律拒绝），且每次 git 调用都使用 `--`，
+ * 使路径永远不会被解释成选项。命令通过与只读快照流程相同的
+ * subprocess 适配层运行——不涉及 shell。
  */
 import { resolve, sep } from 'node:path'
 import { resolveWorkspace, runCommand, snapshotForSession, type GitStatusConfig, type SnapshotDeps } from './core.ts'
 import type { GitAction, GitActionResult, GitActionRequest, GitOperationErrorCode } from './types.ts'
 
-/** Build the command sequence for one action, validating every path against the root.
+/** 为一个操作构建命令序列，并对着根目录校验每一条路径。
  * `unborn`（仓库无任何提交）：unstage 的 `restore --staged` 以 HEAD 为参照，
  * 无 HEAD 时必败（fatal: could not resolve HEAD）——改用 `rm --cached` 把
  * 条目移出索引（等价的取消暂存语义，C3 修复）。 */
@@ -38,11 +36,11 @@ function buildArgv(action: GitAction, root: string, unborn = false): { readonly 
     case 'discard':
       return withPaths([['git', 'restore', '--']], action.paths, root)
     case 'discard-all':
-      // Reset the index to HEAD first, then the work tree to the index — the
-      // IDE-style "roll back everything tracked" semantics.
+      // 先把索引重置到 HEAD，再把工作树重置到索引——即 IDE 式
+      //「回滚所有已跟踪内容」的语义。
       return { argv: [['git', 'restore', '--staged', '--', '.'], ['git', 'restore', '--', '.']] }
     case 'commit': {
-      // Message emptiness is validated by runAction (git-error), not here.
+      // 提交信息是否为空由 runAction 校验（git-error），不在这里。
       const message = action.message.trim()
       if (action.paths === undefined || action.paths.length === 0) {
         return { argv: [['git', 'commit', '-m', message]] }
@@ -55,7 +53,7 @@ function buildArgv(action: GitAction, root: string, unborn = false): { readonly 
       return withPaths([['git', 'add', '--'], ['git', 'commit', '-m', message, '--']], action.paths, root)
     }
     case 'branch-create': {
-      // Name validity is validated by runAction (invalid-name), not here.
+      // 名称合法性由 runAction 校验（invalid-name），不在这里。
       const from = action.from === undefined || action.from === '' ? [] : [action.from]
       return { argv: [['git', 'branch', action.name, ...from]] }
     }
@@ -70,10 +68,9 @@ function buildArgv(action: GitAction, root: string, unborn = false): { readonly 
 }
 
 /**
- * A branch name is valid when it matches git's ref-name grammar at the level
- * we care about: non-empty, ASCII ref chars only, no leading `-` (option
- * injection guard, though argv never shells out), no `..` (path traversal of
- * refs), no trailing `/`, and no double slashes.
+ * 分支名在我们要关心的层面上符合 git 的 ref 名语法时即为合法：非空、
+ * 仅含 ASCII ref 字符、不以 `-` 开头（选项注入防护——尽管 argv 从不经过
+ * shell）、不含 `..`（ref 路径穿越）、不以 `/` 结尾、且无双斜杠。
  */
 export function isValidBranchName(name: string): boolean {
   if (name === '' || name.startsWith('-') || name.includes('..') || name.endsWith('/') || name.includes('//')) return false
@@ -93,9 +90,8 @@ function withPaths(prefixes: readonly (readonly string[])[], paths: readonly str
 }
 
 /**
- * A path is safe when it is repo-relative and stays inside the work tree:
- * reject absolute paths, drive letters / backslashes, and `..` escapes
- * (checked via path resolution against the realpath'd root).
+ * 路径为仓库相对且始终位于工作树内时即为安全：拒绝绝对路径、盘符 /
+ * 反斜杠，以及 `..` 逃逸（通过对着 realpath 后的根目录做路径解析来检查）。
  */
 export function isSafePath(path: string, root: string): boolean {
   if (path === '') return false
@@ -105,7 +101,7 @@ export function isSafePath(path: string, root: string): boolean {
   return resolved === root || resolved.startsWith(prefix)
 }
 
-/** Map a snapshot-flow failure (which may carry git-unavailable) onto the operation error shape. */
+/** 把快照流程的失败（可能带 git-unavailable）映射成操作的错误形态。 */
 export function operationError(failure: Extract<Awaited<ReturnType<typeof resolveWorkspace>>, { ok: false }>['error']): GitActionResult & { ok: false } {
   if (failure.code === 'git-unavailable') {
     return { ok: false, error: { code: 'git-error', message: failure.detail } }
@@ -139,9 +135,8 @@ async function headMissing(deps: SnapshotDeps, root: string): Promise<boolean> {
 }
 
 /**
- * Execute one management action against the session's repository and return
- * the refreshed snapshot on success (the caller re-renders from it, so the
- * UI never waits for the next poll).
+ * 对会话的仓库执行一个管理操作，成功时返回刷新后的快照
+ *（调用方据此重渲染，因此 UI 从不必等待下一次轮询）。
  */
 export async function runAction(
   deps: SnapshotDeps,
@@ -173,7 +168,7 @@ export async function runAction(
   const built = buildArgv(request.action, root, unborn)
   if ('error' in built) return { ok: false, error: { code: 'invalid-path', message: built.error } }
 
-  // Run the command sequence; a failure stops the rest. 先行命令可能已生效：
+  // 逐条运行命令序列；任一步失败即停止后续。先行命令可能已生效：
   // restore 类命令幂等可重入；两步提交若 add 成功后 commit 失败，所选路径
   // 留在暂存区（IDE 行为相同，下次重试即可成功）。
   let lastStdout = ''
@@ -182,8 +177,8 @@ export async function runAction(
     if ('failure' in outcome) return operationError(outcome.failure)
     if (outcome.run.timedOut) return { ok: false, error: { code: 'timeout' } }
     if (outcome.run.exitCode !== 0) {
-      // git writes user-facing failures to stderr OR stdout (e.g. a clean
-      // repo's `git commit` reports "nothing to commit" on stdout).
+      // git 会把面向用户的失败写到 stderr 或 stdout（例如干净仓库上
+      // 的 `git commit` 会把 "nothing to commit" 报在 stdout）。
       const message = outcome.run.stderr.trim() || outcome.run.stdout.trim()
       const code = classifyOperationError(request.action.kind, message)
       return {

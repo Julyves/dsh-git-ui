@@ -1,14 +1,13 @@
 /**
- * Framework-free snapshot orchestration: session cwd resolution + git command
- * sequence + frozen GitSnapshot assembly. Every dependency is injected
- * structurally, so the whole flow is testable without a cordis runtime; the
- * cordis shell (GitStatusService) only adapts host services into these faces.
+ * 不依赖框架的快照编排：会话 cwd 解析 + git 命令序列 + 冻结的 GitSnapshot 组装。
+ * 每个依赖都以结构化方式注入，因此整条流程无需 cordis 运行时即可测试；
+ * cordis 外壳（GitStatusService）只负责把 host 服务适配成这些接口面。
  */
 import { parseBranchOutput, parseLogOutput, parseStatusOutput } from './parser.ts'
 import type { GitRunner } from './git.ts'
 import type { GitSnapshot, GitSnapshotResult } from './types.ts'
 
-/** Resolved plugin config (already normalized; see normalizeConfig). */
+/** 解析后的插件配置（已完成归一化；见 normalizeConfig）。 */
 export interface GitStatusConfig {
   readonly timeoutMs: number
   readonly maxStatusBytes: number
@@ -27,35 +26,41 @@ export interface GitStatusConfig {
   readonly defaultSettings?: unknown
 }
 
-/** Session identity lookup: live first, persisted fallback. */
+/** 会话身份查询：先查活跃会话，回退到持久化记录。 */
 export interface SessionLookup {
-  /** Live session cwd; undefined when the session is cold or absent in memory. */
+  /** 活跃会话的 cwd；会话是冷的或不在内存中时为 undefined。 */
   liveCwd(sessionId: string): string | undefined
   /**
-   * Persisted session metadata; resolves to undefined when no persisted
-   * session exists, and to `{ cwd }` (cwd possibly undefined) otherwise.
+   * 会话是否存活于内存中。用于区分「活跃但其 cwd 未知」与「完全不活跃」：
+   * 前者绝不能回落查持久化记录（首次 flush 之前可能还没有记录），
+   * 也不能被报成 session-not-found。
+   */
+  liveKnown(sessionId: string): boolean
+  /**
+   * 持久化的会话元数据；不存在持久化会话时解析为 undefined，
+   * 否则解析为 `{ cwd }`（cwd 可能为 undefined）。
    */
   persistedMeta(sessionId: string): Promise<{ readonly cwd?: string } | undefined>
 }
 
-/** Filesystem primitives (node:fs/promises slices). */
+/** 文件系统原语（node:fs/promises 的切片）。 */
 export interface FsLike {
   realpath(path: string): Promise<string>
   stat(path: string): Promise<{ isDirectory(): boolean }>
 }
 
-/** Everything the snapshot flow needs beyond the session lookup. */
+/** 快照流程在会话查询之外所需的全部依赖。 */
 export interface SnapshotDeps {
   readonly run: GitRunner
   readonly fs: FsLike
   readonly sessions: SessionLookup
-  /** Injectable clock for deterministic tests. */
+  /** 可注入的时钟，用于确定性测试。 */
   readonly now?: () => number
-  /** Caller-side cancellation (Remote `signal` slot): aborts in-flight git runs. */
+  /** 调用方取消（Remote 的 `signal` slot）：中止进行中的 git 运行。 */
   readonly signal?: AbortSignal
 }
 
-/** Defaults applied by normalizeConfig when a value is absent or invalid. */
+/** normalizeConfig 在值缺失或非法时应用的默认值。 */
 export const DEFAULT_CONFIG: GitStatusConfig = {
   timeoutMs: 5000,
   maxStatusBytes: 4 * 1024 * 1024,
@@ -63,7 +68,7 @@ export const DEFAULT_CONFIG: GitStatusConfig = {
   defaultRefreshIntervalMs: 30_000,
 }
 
-/** Coerce a raw patch config value into a validated GitStatusConfig. */
+/** 把原始 patch 配置值强制转换为校验过的 GitStatusConfig。 */
 export function normalizeConfig(raw: unknown): GitStatusConfig {
   const value = (raw ?? {}) as Record<string, unknown>
   const numberOr = (key: string, fallback: number): number => {
@@ -86,7 +91,7 @@ export function normalizeConfig(raw: unknown): GitStatusConfig {
   }
 }
 
-/** Outcome of the cwd resolution step. */
+/** cwd 解析步骤的结果。 */
 type CwdResolution =
   | { readonly ok: true; readonly cwd: string }
   | { readonly ok: false; readonly error: Extract<GitSnapshotResult, { ok: false }>['error'] }
@@ -94,18 +99,22 @@ type CwdResolution =
 async function resolveCwd(sessions: SessionLookup, sessionId: string): Promise<CwdResolution> {
   const live = sessions.liveCwd(sessionId)
   if (live !== undefined) return { ok: true, cwd: live }
+  // live 但 cwd 缺失(会话刚建、尚未产出 working-directory/change 且 header 无
+  // cwd):这是「有会话但不知道目录」,与「没有这个会话」是两种用户可见故障,
+  // 不能合并成 session-not-found;也不能去查持久化记录(可能还没落盘)。
+  if (sessions.liveKnown(sessionId)) return { ok: false, error: { code: 'cwd-unavailable', sessionId } }
   const persisted = await sessions.persistedMeta(sessionId)
   if (persisted === undefined) return { ok: false, error: { code: 'session-not-found', sessionId } }
   if (persisted.cwd === undefined) return { ok: false, error: { code: 'cwd-unavailable', sessionId } }
   return { ok: true, cwd: persisted.cwd }
 }
 
-/** Classify a failed run outcome into a snapshot failure. */
+/** 把失败的运行结果归类为快照失败。 */
 function runFailure(result: { readonly timedOut: boolean }, detail: string): Extract<GitSnapshotResult, { ok: false }>['error'] {
   return result.timedOut ? { code: 'timeout' } : { code: 'git-unavailable', detail }
 }
 
-/** Run one command, mapping a spawn-level failure to a snapshot failure. */
+/** 运行一条命令，把 spawn 层失败映射为快照失败。 */
 export async function runCommand(
   runner: GitRunner,
   argv: readonly string[],
@@ -121,9 +130,9 @@ export async function runCommand(
 }
 
 /**
- * Resolve a session's repository workspace: cwd (live or persisted), the
- * realpath'd directory, and the git work-tree root via `rev-parse
- * --show-toplevel`. Shared by the snapshot flow and the operation runner.
+ * 解析会话的仓库工作区：cwd（活跃或持久化）、经 realpath 处理后的目录，
+ * 以及通过 `rev-parse --show-toplevel` 得到的 git 工作树根目录。
+ * 由快照流程与操作执行器共用。
  */
 export type WorkspaceResolution =
   | { readonly ok: true; readonly cwd: string; readonly root: string }
@@ -151,11 +160,10 @@ export async function resolveWorkspace(
   if ('failure' in toplevel) return { ok: false, error: toplevel.failure }
   if (toplevel.run.timedOut) return { ok: false, error: { code: 'timeout' } }
   if (toplevel.run.exitCode !== 0) {
-    // exit 128 covers both "not a git repository" (plain directory) and
-    // other git failures (dubious ownership, unreadable work tree, …).
-    // Only the former is a stable non-repo state; everything else surfaces
-    // as git-unavailable with the actual reason instead of a misleading
-    // "no git repository" pill.
+    // exit 128 同时涵盖「不是 git 仓库」（普通目录）与其他 git 失败
+    //（可疑所有权、工作树不可读……）。只有前者是稳定的非仓库状态；
+    // 其余一切以 git-unavailable 带上真实原因呈现，而不是给出
+    // 误导性的「no git repository」pill。
     const stderr = toplevel.run.stderr
     if (!stderr.includes('not a git repository')) {
       return { ok: false, error: runFailure(toplevel.run, `git rev-parse failed: ${stderr.trim() || `exit ${String(toplevel.run.exitCode)}`}`) }
@@ -168,12 +176,11 @@ export async function resolveWorkspace(
 }
 
 /**
- * Build one frozen GitSnapshot for a session working directory.
- * Command sequence (all read-only; every command after the first runs with
- * the repository root as cwd):
- *   1. `git rev-parse --show-toplevel`      — repo detection (exit 128 → not-a-git-repo)
- *   2. `git branch --show-current`          — null when detached
- *   3. `git rev-parse --short HEAD`         — null + unborn when the repo has no commits
+ * 为一个会话工作目录构建一份冻结的 GitSnapshot。
+ * 命令序列（全部只读；第一条之后的命令都以仓库根目录为 cwd）：
+ *   1. `git rev-parse --show-toplevel`      — 仓库探测（exit 128 → not-a-git-repo）
+ *   2. `git branch --show-current`          — 分离头指针时为 null
+ *   3. `git rev-parse --short HEAD`         — 仓库无提交时为 null + unborn
  *   4. `git status --porcelain=v1 -z --branch --untracked-files=all`
  *   5. `git log -n 5 --format=%H%x1f%h%x1f%s%x1f%an%x1f%aI`
  *
@@ -200,9 +207,9 @@ export async function snapshotForSession(
   const headRun = await runCommand(deps.run, ['git', 'rev-parse', '--short', 'HEAD'], root, 'rev-parse HEAD', deps.signal)
   if ('failure' in headRun) return { ok: false, error: headRun.failure }
   if (headRun.run.timedOut) return { ok: false, error: { code: 'timeout' } }
-  // A failed HEAD read (non-timeout) only nulls the hash: the authoritative
-  // unborn flag comes from the status header below (`## No commits yet on
-  // main`), so a corrupt repo is never misreported as "no commits".
+  // 失败的 HEAD 读取（非超时）只会让哈希为 null：权威的 unborn 标记来自
+  // 下面的 status 头部（`## No commits yet on main`），因此损坏的仓库
+  // 绝不会被误报为「no commits」。
   const head = headRun.run.exitCode === 0 ? (headRun.run.stdout.trim() || null) : null
 
   // --untracked-files=all：强制枚举未跟踪目录内部文件（根因修复——见模块注释）。

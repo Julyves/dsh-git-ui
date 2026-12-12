@@ -10,9 +10,12 @@
  *   - `tool/call{turn, name, arguments}` 挂入所属 turn;日志按 seq 递增,
  *     turn/start 恒先于同 turn 的 tool/call,因此增量折叠安全:
  *     只需处理 `seq >= foldedUpToSeq` 的新事件;
- *   - `session/end-seed` 是恢复/派生历史边界:调用方对**子会话**日志传入
- *     fromSeq(= 最后一个 end-seed 之后),父会话则从 0 折叠(其 seed 是
- *     自己的持久化历史,属于同一会话的工作);
+ *   - `session/end-seed` **带 `inherited: true`** 的才是 fork/派生历史切点
+ *     (seed = 他人历史,必须跳过);不带 tag 的只是 restore/resume 收尾的
+ *     生命周期边界,不构成切点。调用方对**子会话/兄弟会话**日志传入
+ *     fromSeq(= 最后一个 tagged end-seed 之后,见 session-log.ts 的
+ *     `seedCutSeq`),父/本会话则从 0 折叠(其 seed 是自己的持久化历史,
+ *     属于同一会话的工作);
  *   - 空 turn(无工具调用)保留在列表,但 `latestWorkTurn()` 只为携带工具
  *     调用的 turn 服务(pill 单 turn 窗口的起点判定)。
  */
@@ -23,7 +26,7 @@ export type TurnEventSlice =
   | { readonly type: 'turn/end'; readonly seq: number; readonly time: number; readonly data: { readonly turn: number } }
   | { readonly type: 'tool/call'; readonly seq: number; readonly time: number; readonly data: { readonly turn: number; readonly step?: number; readonly callId: string; readonly name: string; readonly arguments: string } }
   | { readonly type: 'tool/result'; readonly seq: number; readonly time: number; readonly data: { readonly turn: number; readonly step?: number; readonly callId?: string; readonly meta?: unknown } }
-  | { readonly type: 'session/end-seed'; readonly seq: number; readonly time: number; readonly data: Record<string, never> }
+  | { readonly type: 'session/end-seed'; readonly seq: number; readonly time: number; readonly data: { readonly inherited?: true } }
   | { readonly type: 'user/message'; readonly seq: number; readonly time: number; readonly data: { readonly text: string } }
 
 /** 一条 turn 内的工具调用记录(写路径提取的输入)。 */

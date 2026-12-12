@@ -1,11 +1,11 @@
 /**
- * Pure parsers for the git porcelain/log output shapes used by the widget.
- * No side effects and no I/O — fully unit-testable against literal fixtures
- * (verified against real `git status --porcelain=v1 -z --branch` output).
+ * 本组件所用的 git porcelain/log 输出格式的纯解析器。
+ * 无副作用、无 I/O——可对着字面量 fixture 完整单测
+ *（已对照真实 `git status --porcelain=v1 -z --branch` 输出验证）。
  */
 import type { GitChange, GitChangeStatus, GitCommit, GitRef, GraphCommit } from './types.ts'
 
-/** Parsed status counts plus the (possibly capped) change list. */
+/** 解析出的状态计数，外加（可能被截断的）变更列表。 */
 export interface ParsedStatus {
   readonly branch: string | null
   readonly unborn: boolean
@@ -18,9 +18,9 @@ export interface ParsedStatus {
   readonly truncated: boolean
 }
 
-/** The NUL byte separating porcelain v1 -z entries. */
+/** 分隔 porcelain v1 -z 条目的 NUL 字节。 */
 const NUL = '\u0000'
-/** The unit separator used by the log --format payload. */
+/** log --format 载荷所用的单元分隔符。 */
 const LOG_SEP = '\u001f'
 
 interface StatusHeader {
@@ -31,17 +31,17 @@ interface StatusHeader {
 }
 
 /**
- * Parse the `## ` header line of `git status --porcelain=v1 -z --branch`.
- * Recognized shapes (verified against git 2.x):
+ * 解析 `git status --porcelain=v1 -z --branch` 的 `## ` 头部行。
+ * 可识别的形态（已对照 git 2.x 验证）：
  *   `## main`
  *   `## main...origin/main`
  *   `## main...origin/main [ahead 1]`
  *   `## main...origin/main [behind 2]`
  *   `## main...origin/main [ahead 1, behind 2]`
- *   `## HEAD (no branch)`                 (detached)
- *   `## HEAD (detached at <hash>)`        (detached, older git)
- *   `## No commits yet on main`           (unborn)
- *   `## Initial commit on main`           (unborn, older git)
+ *   `## HEAD (no branch)`                 （分离头指针，detached HEAD）
+ *   `## HEAD (detached at <hash>)`        （分离头指针，较旧 git）
+ *   `## No commits yet on main`           （unborn）
+ *   `## Initial commit on main`           （unborn，较旧 git）
  */
 export function parseStatusHeader(line: string): StatusHeader {
   const body = line.startsWith('## ') ? line.slice(3) : line
@@ -70,7 +70,7 @@ export function parseStatusHeader(line: string): StatusHeader {
       if (behindMatch !== null) behind = Number(behindMatch[1])
     }
   }
-  // The core is `<branch>...<upstream>` — the branch never contains `...`.
+  // 核心部分是 `<branch>...<upstream>`——分支名中绝不会出现 `...`。
   const branch = core.split('...', 1)[0] ?? core
   return { branch: branch === '' ? null : branch, unborn: false, ahead, behind }
 }
@@ -98,10 +98,10 @@ function isConflicted(x: string, y: string): boolean {
 }
 
 /**
- * Parse the full `git status --porcelain=v1 -z --branch` output.
- * -z format: every entry (header and each `XY path`) is NUL-terminated; a
- * rename/copy entry emits `R  <new>\0<old>\0` so the following item is the
- * source path and must be consumed without becoming a change itself.
+ * 解析完整的 `git status --porcelain=v1 -z --branch` 输出。
+ * -z 格式：每个条目（头部以及每个 `XY path`）都以 NUL 结尾；rename/copy
+ * 条目输出 `R  <new>\0<old>\0`，因此紧随其后的条目是源路径，
+ * 必须被消费掉而不能自身成为一条变更。
  *
  * 混合状态拆分（IDEA 式）：X、Y 均非空的合法对（MM/AM/MD/RM…）拆为
  * 「已暂存侧 + 未暂存侧」两条 GitChange——UI 据此把同一文件分别列入
@@ -110,7 +110,7 @@ function isConflicted(x: string, y: string): boolean {
  */
 export function parseStatusOutput(output: string, maxChanges: number): ParsedStatus {
   const raw = output.split(NUL)
-  // Trailing NUL produces a final empty segment; drop it.
+  // 末尾的 NUL 会产生最后一个空段；丢弃它。
   const segments = raw[raw.length - 1] === '' ? raw.slice(0, -1) : raw
   const header = parseStatusHeader(segments[0] ?? '')
 
@@ -138,7 +138,7 @@ export function parseStatusOutput(output: string, maxChanges: number): ParsedSta
     const path = entry.slice(3)
     if (x === ' ' && y === ' ') continue
     if (x === 'R' || x === 'C') {
-      // -z: the source path is the next segment — consume it.
+      // -z：源路径是下一个段——消费掉它。
       index += 1
     }
     if (x === '?' && y === '?') {
@@ -177,9 +177,9 @@ export function parseStatusOutput(output: string, maxChanges: number): ParsedSta
 }
 
 /**
- * Parse `git log -n 5 --format=%H%x1f%h%x1f%s%x1f%an%x1f%aI` output.
- * One commit per line, fields separated by the unit separator; empty output
- * (unborn repository) yields `[]`.
+ * 解析 `git log -n 5 --format=%H%x1f%h%x1f%s%x1f%an%x1f%aI` 输出。
+ * 每行一个提交，字段以单元分隔符分隔；空输出（unborn 仓库）
+ * 产出 `[]`。
  */
 export function parseLogOutput(output: string): readonly GitCommit[] {
   const commits: GitCommit[] = []
@@ -239,7 +239,7 @@ export function parseDecorations(decorations: string, remotes: readonly string[]
     if (token.startsWith('HEAD -> ')) {
       refs.push({ kind: 'branch', name: token.slice(8), head: true })
     } else if (token === 'HEAD') {
-      // 裸 HEAD = 分离 HEAD 锚点:按当前分支高亮(head:true),不再误归普通本地分支
+      // 裸 HEAD = 分离头指针锚点:按当前分支高亮(head:true),不再误归普通本地分支
       // (H7——旧实现落 else,RefPills 以普通分支色渲染、链色锚定 colorOf('HEAD') 失真)。
       refs.push({ kind: 'branch', name: 'HEAD', head: true })
     } else if (token.startsWith('tag: ')) {
@@ -313,8 +313,7 @@ export function parseNameStatusOutput(output: string): readonly { readonly path:
 }
 
 /**
- * Parse `git branch --show-current` output: the branch name, or null when
- * empty (detached HEAD).
+ * 解析 `git branch --show-current` 输出：分支名，为空时（分离头指针）为 null。
  */
 export function parseBranchOutput(output: string): string | null {
   const trimmed = output.trim()

@@ -17,7 +17,7 @@ import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { Context } from '@deepseek-ai/cordis'
 import { join } from 'node:path'
 import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { createGitRunner, type SubprocessLike } from './git.ts'
+import { createGitRunner } from './git.ts'
 import { normalizeConfig, resolveWorkspace, runCommand, type GitStatusConfig, type SnapshotDeps } from './core.ts'
 import { createPluginDataStore, resolvePluginDataRoot, type PluginDataFs } from './plugin-data.ts'
 import { createHostEndpoints, type HostEndpoints } from '../contracts/host-endpoints.ts'
@@ -26,9 +26,13 @@ import { RecordStore, OBS_FLUSH_DEBOUNCE_MS, type CommitProbe } from './record-s
 import { runTurnRecords, type TurnRecordSources } from './turn-records.ts'
 import { parseCommitPathsOutput, type CommitPath } from './parser.ts'
 import { PathStateTracker, type PathStateProbe } from './path-state.ts'
-import { sliceEvents, type SessionLike } from '../adapters/dsh/session-log.ts'
-import { createToolPresenter, type ToolRegistryLike } from '../adapters/dsh/tools-presenter.ts'
-import { collectSubagentWrites, type SessionsLike as SubagentSessionsLike } from '../adapters/dsh/subagent-adapter.ts'
+import { sliceEvents, currentWorkingDirectory } from '../adapters/dsh/session-log.ts'
+import { createToolPresenter } from '../adapters/dsh/tools-presenter.ts'
+import type { ToolPresenter } from './write-paths.ts'
+import type { SessionsService } from '../adapters/dsh/service-contracts.ts'
+// 宿主服务键的 Cordis 增强（side-effect import：仅类型层面生效）
+import '../adapters/dsh/cordis-augment.ts'
+import { collectSubagentWrites } from '../adapters/dsh/subagent-adapter.ts'
 import { collectSiblingWrites } from '../adapters/dsh/sibling-adapter.ts'
 import { persistenceChannel } from './persistence-channels.ts'
 import type { GitActionRequest, GitActionResult, GitQueryRequest, GitQueryResponse, GitSnapshot, GitSnapshotRequest, GitSnapshotResult, GitStorageReadRequest, GitStorageReadResult, GitStorageWriteRequest, GitStorageWriteResult, GitPresetRequest, GitPresetResult } from './types.ts'
@@ -43,16 +47,6 @@ export { createPluginDataStore, resolvePluginDataRoot, validateFileName } from '
 export { createHostEndpoints, type HostEndpoints } from '../contracts/host-endpoints.ts'
 export { RecordStore, OBS_FLUSH_DEBOUNCE_MS, RECONCILE_PROBE_CAP } from './record-store.ts'
 export { runTurnRecords, type TurnRecordSources } from './turn-records.ts'
-
-/** Cordis sessions 服务的结构化切片(扩展:事件读取 + 子会话枚举)。 */
-interface SessionsService extends SubagentSessionsLike {
-  get(id: string): (SessionLike & { readonly header?: { readonly cwd?: string } }) | undefined
-}
-
-/** Cordis sessionPersistence 服务的结构化切片。 */
-interface SessionPersistenceLike {
-  inspect(id: string): Promise<{ readonly meta: { readonly cwd?: string } }>
-}
 
 /** mtime 精修的 stat 上限(与 maxChanges 同量级,防超大变更集拖慢组装)。 */
 const MTIME_STAT_CAP = 200
@@ -76,7 +70,19 @@ export class GitStatusService extends TypertRemoteService {
   private readonly endpoints: HostEndpoints
   private readonly storage: ReturnType<typeof createPluginDataStore>
   private readonly records: RecordStore
-  private readonly presenter: ReturnType<typeof createToolPresenter>
+  /**
+   * 平台写意图解析面(惰性构造,**只在首次取到 tools 服务后缓存**)。
+   *
+   * 为什么不在构造器里 `createToolPresenter(ctx.get('tools'))` 后固化:
+   * 真实 cordis 的 `ctx.get(name)` 默认 `strict=true`,只返回提供者 fiber
+   * 处于 ACTIVE 状态的服务(vendor/cordis/src/reflect.ts:245-257);而 Loader
+   * 并发启动 entry,vendor/loader 的 `Promise.all` 不保证 `tools` 先于本插件
+   * ACTIVE。构造期取到 `undefined` 并被固化,会让权威 presentCall 通道在
+   * **整个进程生命周期**内静默丢失(所有写意图退化为 args 启发式)。
+   * 因此改为调用时惰性取,且只在成功时缓存——「还没就绪」不能被记成
+   * 「永远没有」。
+   */
+  private toolPresenter: ToolPresenter | undefined
   private readonly sessions: SessionsService | undefined
   private readonly deps: SnapshotDeps
   /** 规范化后的插件 config(getPreset 读取 defaultSettings)。 */
@@ -91,12 +97,12 @@ export class GitStatusService extends TypertRemoteService {
     super(ctx, 'gitInfo')
     this.normalizedConfig = normalizeConfig(config)
     this.deps = this.buildDeps(ctx, this.normalizedConfig)
-    this.sessions = ctx.get<SessionsService>('sessions')
+    this.sessions = ctx.get('sessions')
     this.storage = createPluginDataStore(pluginDataFs(), {
       root: resolvePluginDataRoot(this.normalizedConfig.dshHome),
     })
     // 平台写意图解析面:tools 服务为可选(缺失 → args 目录兜底,见 write-paths.ts)。
-    this.presenter = createToolPresenter(ctx.get<ToolRegistryLike>('tools'))
+    // 注意:这里**不取** `ctx.get('tools')`——见 `presenter()` 的竞态说明。
     this.records = new RecordStore(
       (sessionId) => this.observationPersistence(sessionId),
       OBS_FLUSH_DEBOUNCE_MS,
@@ -111,33 +117,51 @@ export class GitStatusService extends TypertRemoteService {
 
   /** 将 Cordis 服务适配为结构化 SnapshotDeps。 */
   private buildDeps(ctx: Context, config: GitStatusConfig): SnapshotDeps {
-    const subprocess = ctx.get<SubprocessLike | undefined>('subprocess')
+    const subprocess = ctx.get('subprocess')
     if (subprocess === undefined) {
       // 返回一个永远失败的 deps——端点调用会走到 git-unavailable 降级路径。
       return {
         run: { run: async () => { throw new Error('subprocess service unavailable') } },
         fs: { realpath, stat },
-        sessions: { liveCwd: () => undefined, persistedMeta: async () => undefined },
+        sessions: { liveCwd: () => undefined, liveKnown: () => false, persistedMeta: async () => undefined },
       }
     }
-    const sessions = ctx.get<SessionsService | undefined>('sessions')
-    const persistence = ctx.get<SessionPersistenceLike | undefined>('sessionPersistence')
+    const sessions = ctx.get('sessions')
+    const persistence = ctx.get('sessionPersistence')
     return {
       run: createGitRunner(subprocess, config.timeoutMs, config.maxStatusBytes),
       fs: { realpath, stat },
       sessions: {
-        liveCwd: (id) => sessions?.get(id)?.header?.cwd,
+        // 自折事件(header.cwd + working-directory/change),不读 workingDirectory
+        // 服务:后者的 defaultDirectory 回落会把「无 cwd 会话」伪装成宿主进程目录。
+        liveCwd: (id) => currentWorkingDirectory(sessions?.get(id)),
+        liveKnown: (id) => sessions?.get(id) !== undefined,
         persistedMeta: async (id) => {
           if (persistence === undefined) return undefined
           try {
-            const inspection = await persistence.inspect(id)
-            return { cwd: inspection.meta.cwd }
+            // 0.2.2-rc.5：inspect() 已删除；stat() 返回 { header }（不是 { meta }）
+            const snapshot = await persistence.stat(id)
+            return snapshot === undefined ? undefined : { cwd: snapshot.header.cwd }
           } catch {
             return undefined
           }
         },
       },
     }
+  }
+
+  /**
+   * 惰性取平台写意图解析面(启动竞态防护):首次调用时 `ctx.get('tools')`,
+   * 取到才缓存。取不到(提供者 fiber 尚未 ACTIVE)返回 undefined,下次
+   * 调用会重试——这是 M1 的回归点:旧实现在构造器一次性取值并固化,
+   * `tools` 晚于本插件激活时整进程永久退化为 args 启发式。
+   */
+  private presenter(): ToolPresenter | undefined {
+    if (this.toolPresenter !== undefined) return this.toolPresenter
+    const created = createToolPresenter(this.ctx.get('tools'))
+    // 只在成功时缓存:「还没就绪」≠「永远没有」。
+    if (created !== undefined) this.toolPresenter = created
+    return created
   }
 
   /** 生命周期接线:会话离开内存时冲刷并释放观测状态与缓存。 */
@@ -151,9 +175,13 @@ export class GitStatusService extends TypertRemoteService {
         this.pathStates.delete(id)
       }
     })
-    ctx.on('dispose', () => {
-      this.records.flushAll()
-    })
+    // Cordis 没有 'dispose' 事件；fiber 卸载清理走 ctx.effect 的返回函数。
+    // 清理器返回 Promise:cordis 卸载时会 await(vendor/cordis/src/fiber.ts:77-93,
+    // 421-448),因此这里**等**落盘完成——否则标签虽叫 flush,实际只是「启动」
+    // 写盘,宿主进程直接退出仍会丢最后一个去抖窗口。
+    ctx.effect(() => async () => {
+      await this.records.flushAll()
+    }, 'dsh-git-ui: flush observations on dispose')
   }
 
   // ── 观测跟踪(snapshot/run 成功后随路更新) ────────────────────────────────
@@ -329,12 +357,12 @@ export class GitStatusService extends TypertRemoteService {
         return session === undefined ? undefined : sliceEvents(session)
       },
       snapshot: (id, sig) => this.snapshotForRecords(id, sig),
-      presenter: this.presenter,
+      presenter: this.presenter(),
       mtimes: (snapshot) => this.mtimesFor(snapshot),
       subagentWrites: (id, root) => Promise.resolve(
-        collectSubagentWrites(id, this.records.turns(id), this.sessions, root, this.presenter),
+        collectSubagentWrites(id, this.records.turns(id), this.sessions, root, this.presenter()),
       ),
-      siblingWrites: (id, root) => collectSiblingWrites(id, this.sessions, root, this.presenter, {
+      siblingWrites: (id, root) => collectSiblingWrites(id, this.sessions, root, this.presenter(), {
         // realpath 归一:兄弟 cwd(启动原始路径)与本工作区根(realpath)的
         // 符号链接形态差异由它抹平(P3-6);失败由适配器保守回退。
         realpath: (path) => realpath(path),
@@ -435,7 +463,7 @@ export class GitStatusService extends TypertRemoteService {
    * null = 部署方未提供预设,客户端回退到代码内 DEFAULT_SETTINGS。
    */
   @Remote('getPreset')
-  async getPreset(_request: GitPresetRequest): Promise<GitPresetResult> {
+  async getPreset(request: GitPresetRequest): Promise<GitPresetResult> {
     const raw = this.normalizedConfig.defaultSettings
     if (raw === undefined || typeof raw !== 'object' || raw === null) {
       return { ok: true, value: null }

@@ -1,16 +1,16 @@
 /**
- * dsh-git-ui host data model. This file is the authoritative type source;
- * the client half mirrors it with zod schemas (see src/client/remote.ts) and
- * `tests/remote.spec.ts` keeps the two in sync.
+ * dsh-git-ui 的 host 数据模型。本文件是权威类型源；
+ * client 侧以 zod schema 镜像它（见 src/client/remote.ts），
+ * 并由 `tests/remote.spec.ts` 保持两者同步。
  */
 import type { GitUISettings } from '../contracts/settings.ts'
 
-/** Wire request: the browser never sends paths — only the session identity. */
+/** 线上请求：浏览器从不发送路径——只发送会话身份。 */
 export interface GitSnapshotRequest {
   readonly sessionId: string
 }
 
-/** Discriminated outcome of one snapshot attempt. */
+/** 单次快照尝试的可辨识结果。 */
 export type GitSnapshotResult =
   | { readonly ok: true; readonly value: GitSnapshot }
   | { readonly ok: false; readonly error: GitSnapshotFailure }
@@ -23,17 +23,17 @@ export type GitSnapshotFailure =
   | { readonly code: 'timeout' }
   | { readonly code: 'not-a-git-repo' }
 
-/** Immutable frozen snapshot of one repository's status at `checkedAt`. */
+/** 某仓库在 `checkedAt` 时刻的不可变冻结快照。 */
 export interface GitSnapshot {
-  /** Realpath of the repository root (work tree top). */
+  /** 仓库根目录（工作树顶层）的 realpath。 */
   readonly root: string
-  /** Current branch name; null when detached. */
+  /** 当前分支名；分离头指针时为 null。 */
   readonly branch: string | null
-  /** Short HEAD hash; null when the repository has no commits (unborn). */
+  /** 短 HEAD 哈希；仓库无提交（unborn）时为 null。 */
   readonly head: string | null
-  /** True when the repository has no commits yet. */
+  /** 仓库尚无提交时为 true。 */
   readonly unborn: boolean
-  /** staged + modified + untracked > 0. */
+  /** staged + modified + untracked > 0。 */
   readonly dirty: boolean
   readonly staged: number
   readonly modified: number
@@ -43,11 +43,11 @@ export interface GitSnapshot {
   readonly lastCommit: GitCommit | null
   readonly recentCommits: readonly GitCommit[]
   readonly changes: readonly GitChange[]
-  /** True when `changes` was capped at maxChanges or status output overflowed. */
+  /** 当 `changes` 被 maxChanges 截断或 status 输出溢出时为 true。 */
   readonly truncated: boolean
-  /** Polling interval the client should use after this snapshot (0 = off). */
+  /** 客户端在此快照之后应使用的轮询间隔（0 = 关闭）。 */
   readonly refreshIntervalMs: number
-  /** Epoch millis of the snapshot. */
+  /** 快照的 epoch 毫秒时间戳。 */
   readonly checkedAt: number
 }
 
@@ -105,9 +105,9 @@ export type GitChangeStatus =
   | 'typechange'
 
 /**
- * One git management operation addressed by the `run` endpoint. Paths are
- * always repository-relative (as listed in a snapshot's `changes`), never
- * absolute — the host validates them against the work tree.
+ * 由 `run` 端点寻址的一次 git 管理操作。路径始终为仓库相对
+ *（即快照 `changes` 中列出的路径），绝非绝对路径——host 会
+ * 对着工作树校验它们。
  */
 export type GitAction =
   | { readonly kind: 'stage'; readonly paths: readonly string[] }
@@ -119,8 +119,8 @@ export type GitAction =
   | {
     readonly kind: 'commit'
     readonly message: string
-    /** Commit only these paths (git commit -- <paths> semantics); absent or
-     * empty commits everything already staged. */
+    /** 只提交这些路径（git commit -- <paths> 语义）；缺省或
+     * 为空则提交所有已暂存内容。 */
     readonly paths?: readonly string[]
   }
   | { readonly kind: 'branch-create'; readonly name: string; readonly from?: string }
@@ -147,13 +147,13 @@ export type GitActionResult =
   | { readonly ok: true; readonly snapshot: GitSnapshot; readonly output?: string }
   | { readonly ok: false; readonly error: { readonly code: GitOperationErrorCode; readonly message?: string } }
 
-/** Wire request of the `run` endpoint. */
+/** `run` 端点的线上请求。 */
 export interface GitActionRequest {
   readonly sessionId: string
   readonly action: GitAction
 }
 
-// ── Query endpoint (read-only inspections: history / diff / show / branches) ──
+// ── 查询端点（只读检视：history / diff / show / branches） ──
 
 /** 一条只读查询，对应 `gitInfo/query` 端点。 */
 export type GitQuery =
@@ -232,8 +232,8 @@ export interface TurnWorkRecord {
   readonly external: readonly WorkEntry[]
 }
 
-/** One branch row from `git branch --format`. Local branches may carry
- * ahead/behind counts relative to their upstream (from `%(upstream:track)`). */
+/** `git branch --format` 输出的一行分支记录。本地分支可能带有
+ * 相对其上游的 ahead/behind 计数（取自 `%(upstream:track)`）。 */
 export interface GitBranch {
   readonly name: string
   readonly shortHash: string | null
@@ -265,13 +265,13 @@ export type GitQueryResponse =
   | { readonly ok: true; readonly value: GitQueryResult }
   | { readonly ok: false; readonly error: { readonly code: GitOperationErrorCode; readonly message?: string } }
 
-/** Wire request of the `query` endpoint. */
+/** `query` 端点的线上请求。 */
 export interface GitQueryRequest {
   readonly sessionId: string
   readonly query: GitQuery
 }
 
-// ── Plugin data storage endpoint ────────────────────────────────────────────
+// ── 插件数据存储端点 ────────────────────────────────────────────
 
 /**
  * 插件数据目录的存储请求。
