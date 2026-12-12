@@ -92,7 +92,7 @@ Turn 工作记录回答「**这一轮动了什么、谁动的**」：
 
 ## 安装
 
-需要已运行 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 且使用 `web` profile：
+需要已运行 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（**0.2.1-alpha.4 ~ 0.2.2.x**）且使用 `web` profile：
 
 ```sh
 dsh plugin --profile web add dsh-git-ui
@@ -100,8 +100,13 @@ dsh plugin --profile web add dsh-git-ui
 
 重启 dsh web。在 git 仓库的会话中打开即可见头部 Pill。卸载：`dsh plugin --profile web remove dsh-git-ui`。
 
-> 本地开发安装：`dsh plugin --profile web add ./` 会以 link 方式接入本仓库；
-> 需保持 `node_modules/@deepseek-ai/*` 的开发 peer 符号链接（见[开发](#开发)）。
+> **版本窗口是硬约束**：包内声明 `engines.dsh = ">=0.2.1-alpha.4 <0.2.3-0"`。上界不是 `<0.3.0` 而是 `<0.2.3-0` ——
+> dsh 的兼容性门禁带 `includePrerelease`，写 `<0.3.0` 会把已知不兼容的 `0.2.3-alpha.*` 放行
+> （0.2.3 重构了 session 内核并删除了 `Session.seq`）。更老的宿主（0.1.x）会被门禁直接禁用。
+
+> 本地开发安装：`dsh plugin --profile web add ./` 以 link 方式接入本仓库，**不会**执行 `prepare`，
+> 所以必须先在本仓库手动构建一次（`node build.mjs`），否则 `lib/client.js` 缺失，启动时会报
+> client bundle 找不到。
 
 ## 使用方式
 
@@ -127,8 +132,8 @@ dsh plugin --profile web add dsh-git-ui
 
 ## 环境要求
 
-- Node.js `^22.19.0 || >=24.0.0`
-- dsh `>= 0.1.0-rc`（开发者预览版）
+- Node.js `>=24.9.0`（与 dsh 0.2.2-rc.5 自身的 engines 对齐）
+- dsh `>=0.2.1-alpha.4 <0.2.3-0`（见上方安装段的硬约束说明）
 - 宿主已安装 `git`
 
 ## 已知限制
@@ -138,20 +143,26 @@ dsh plugin --profile web add dsh-git-ui
 - 变更文件列表有上限（`maxChanges`）；超大 status 输出经 spill 文件兜底恢复计数。
 - 浏览器只发送 `sessionId`——宿主解析 cwd 并以路径守卫运行 git 命令。
 - Turn 记录对动态构造的 bash 目标（`$(...)`、glob、`eval`）为启发式——回落 `外` 并带可见 `≈` 标记；冷会话跳过；观测时间线有上限。
+- Turn 记录只把 `source.kind === 'user'` 的 user 消息当作任务叙事；compaction 摘要、cwd 变更通知、模型切换、空重试等**合成注入**一律排除（否则会顶掉真实指令）。
+- **冷会话（进程内不在 store）只能拿到创建时的原始目录**，无法跟随会话中途的 `cd`；live 会话跟随 `working-directory/change` 事件。
+- 每次请求的取消在 host 侧归类为 `timeout`（与真实超时共享同一错误码）——当前客户端不主动取消，实际影响为零，但契约上不可区分。
+- 归因的「权威」依赖平台工具的 `presentCall`；若宿主把某工具注册在 agent scope 而我们取不到，会退化为 args 启发式（界面显示 `≈`）。
 - 语法高亮为预算裁剪的语言子集；mermaid 支持 flowchart/graph 与 sequenceDiagram 子集。
 
 ## 开发
 
 ```sh
-pnpm install
-# 链接宿主提供的 peer 依赖，使本地 profile 安装可解析：
-mkdir -p node_modules/@deepseek-ai
-for p in "$HOME"/.dsh/profiles/node_modules/@deepseek-ai/*; do
-  ln -sfn "$p" "node_modules/@deepseek-ai/$(basename "$p")"
-done
+pnpm install                     # 同时装上真实的 @deepseek-ai 协议类型
 pnpm run typecheck && pnpm test && pnpm run build
 dsh plugin --profile web add ./   # 本地安装；重启 dsh web 验证
 ```
+
+`@deepseek-ai/cordis` 与 `@deepseek-ai/dsh-typert-protocol` 作为 devDependencies 安装，目的有两个：
+让 `tsc` 用**真实协议类型**校验我们手写的 Remote contribution（`tests/contract-guard.spec.ts`
+用一句 `const typed: TypertRemoteContribution = gitInfoRemote` 把它钉死），以及让 `ctx.get()` /
+`ctx.on()` 走真实 cordis 签名（服务键在 `src/adapters/dsh/cordis-augment.ts` 声明）。
+浏览器侧 `ui-primitives` 的类型仍是窄 shim（`src/adapters/dsh/types/ui-primitives.d.ts`），
+因为该包被编译进宿主前端、不在此处安装。
 
 ### 架构
 

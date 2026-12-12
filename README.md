@@ -92,7 +92,7 @@ Display presets (minimal / standard / full, purely derived — tweaks snap back 
 
 ## Installation
 
-Requires a running [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) with the `web` profile:
+Requires a running [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (**0.2.1-alpha.4 – 0.2.2.x**) with the `web` profile:
 
 ```sh
 dsh plugin --profile web add dsh-git-ui
@@ -100,8 +100,15 @@ dsh plugin --profile web add dsh-git-ui
 
 Restart dsh web. Open a session in a git repository and the pill appears in the header. Remove with `dsh plugin --profile web remove dsh-git-ui`.
 
-> Local development install: `dsh plugin --profile web add ./` links this repo.
-> Keep the dev peer symlinks in `node_modules/@deepseek-ai/*` (see [Development](#development)).
+> **The version window is a hard constraint.** The package declares
+> `engines.dsh = ">=0.2.1-alpha.4 <0.2.3-0"`. The upper bound is `<0.2.3-0`, not `<0.3.0`:
+> dsh's compatibility gate runs semver with `includePrerelease`, so `<0.3.0` would admit the
+> known-incompatible `0.2.3-alpha.*` line (0.2.3 reworks the session kernel and removes
+> `Session.seq`). Older 0.1.x hosts are disabled by the same gate.
+
+> Local development install: `dsh plugin --profile web add ./` links this repo and does **not**
+> run `prepare`. Build once first (`node build.mjs`), otherwise `lib/client.js` is missing and
+> startup reports a missing client bundle.
 
 ## Usage
 
@@ -127,8 +134,8 @@ All defaults work out of the box. Advanced users may override the plugin config 
 
 ## Requirements
 
-- Node.js `^22.19.0 || >=24.0.0`
-- dsh `>= 0.1.0-rc` (developer preview)
+- Node.js `>=24.9.0` (aligned with dsh 0.2.2-rc.5's own engines)
+- dsh `>=0.2.1-alpha.4 <0.2.3-0` (see the hard constraint above)
 - `git` on the host machine
 
 ## Known limitations
@@ -139,19 +146,24 @@ All defaults work out of the box. Advanced users may override the plugin config 
 - The browser only ever sends a `sessionId` — the host resolves cwd and runs git with path guards.
 - Turn records are heuristic for dynamically-constructed bash targets (`$(...)`, globs, `eval`) — they fall back to `外` with a visible `≈` mark; cold sessions are skipped; observation timelines are capped.
 - Syntax highlighting ships a bundle-budget language subset; mermaid support covers flowchart / graph and sequenceDiagram subsets.
+- Turn records treat only `source.kind === 'user'` user messages as the task narrative; synthetic injections (compaction summaries, cwd-change notices, model switches, empty retries) are excluded so they cannot displace the real instruction.
+- **Cold sessions** (not live in the process store) only yield the original creation directory and cannot follow a mid-session `cd`; live sessions follow `working-directory/change` events.
+- Caller cancellation is reported as `timeout` on the host (shared error code with a real timeout). The client never cancels today, so the impact is nil, but the contract cannot distinguish the two.
+- "Authoritative" attribution depends on a platform tool's `presentCall`; a tool registered at agent scope that we cannot resolve degrades to the args heuristic (shown with `≈`).
 
 ## Development
 
 ```sh
-pnpm install
-# Link the host-provided peers so a local profile install resolves them:
-mkdir -p node_modules/@deepseek-ai
-for p in "$HOME"/.dsh/profiles/node_modules/@deepseek-ai/*; do
-  ln -sfn "$p" "node_modules/@deepseek-ai/$(basename "$p")"
-done
+pnpm install                     # also installs the real @deepseek-ai protocol types
 pnpm run typecheck && pnpm test && pnpm run build
 dsh plugin --profile web add ./   # local install; restart dsh web to verify
 ```
+
+`@deepseek-ai/cordis` and `@deepseek-ai/dsh-typert-protocol` are installed as devDependencies so
+`tsc` validates our hand-written Remote contribution against the real protocol types
+(`tests/contract-guard.spec.ts` keeps it honest). The browser-side `ui-primitives` types are still a
+narrow local shim (`src/adapters/dsh/types/ui-primitives.d.ts`) because that package is compiled into
+the host frontend rather than installed here.
 
 ### Architecture
 
