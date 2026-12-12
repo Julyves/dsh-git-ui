@@ -1,9 +1,12 @@
-# dsh-git-ui bundle patch: the git status widget over the web profile.
-# A single row activates both faces of the package: the host half (default
-# export = GitStatusService) and the browser half (dsh.client manifest).
+# dsh-git-ui 的 bundle patch：把 Git 状态挂件叠到 web profile 上。
+# **一行同时激活这个包的两个半边**：host 半边（默认导出 = GitStatusService）
+# 与浏览器半边（dsh.client 清单）。
 #
-# NOTE: the row name MUST equal the package name — it is the loader entry id
-# and the basis of the client bundle URL (/plugins/<name>/client.js).
+# 注意：`name` 必须等于 npm 包名——Loader 靠它解析插件，client-modules 靠
+# **清单里的包名**推导浏览器 bundle 的 URL（/plugins/<pkg>/client.js）与
+# `__ModuleLoader__.load({ id })` 的 id。
+# `id` 只是 Loader 在 profile 树里的条目主键（必须 profile 内唯一，否则两行会
+# 静默共用同一个条目）；它**不是**任何 URL 的组成部分。
 - insert:
     - id: git-ui
       name: dsh-git-ui

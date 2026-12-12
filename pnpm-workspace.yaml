@@ -1,7 +1,6 @@
-# dsh-git-ui is installed into the dsh profile as a bundle; its
-# @deepseek-ai/* peerDependencies are provided by the host dsh installation
-# (hoisted-linker fallback in profiles). The npm registry does not carry the
-# full package chain, so peers must never be auto-installed here.
+# dsh-git-ui 以 bundle 形式装进 dsh 的 profile；它的 @deepseek-ai/* peerDependencies
+# 由宿主 dsh 安装提供（profile 里走 hoisted 链接器兜底）。npm registry 并不完整
+# 承载整条包链，因此**这里绝不能自动安装 peers**。
 autoInstallPeers: false
 allowBuilds:
   esbuild: true
