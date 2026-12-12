@@ -21,7 +21,7 @@ describe('createGitRunner', () => {
     const runner = createGitRunner(realSubprocess(), 5000, 1024 * 1024)
     const result = await runner.run(['git', 'rev-parse', '--show-toplevel'], { cwd: dir })
     expect(result.exitCode).toBe(0)
-    // macOS /var is a symlink to /private/var; compare against the realpath.
+    // macOS 上 /var 是指向 /private/var 的符号链接;与 realpath 比较。
     expect(result.stdout.trim()).toBe(await realpath(dir))
     expect(result.timedOut).toBe(false)
   })
@@ -48,7 +48,7 @@ describe('createGitRunner', () => {
   })
 
   it('accepts the structural spec shape the host subprocess service uses', async () => {
-    // Compile-time check that the adapter spec matches the host contract slice.
+    // 编译期检查:适配器的 spec 与 host 契约切片一致。
     const spec: ChildSpawnSpec = {
       argv: ['git', '--version'],
       cwd: '/tmp',
@@ -62,8 +62,8 @@ describe('createGitRunner', () => {
     const spillPath = join(await tempDir(), 'spill.log')
     const full = '## main\u0000 M a.txt\u0000?? u.txt\u0000'
     await writeFile(spillPath, full, 'utf8')
-    // The fake host reports a lossy tail (head dropped) plus the spill file
-    // holding the complete stream — the runner must prefer the spill file.
+    // fake host 上报的是有损尾部(头部被丢弃),同时给出存有完整
+    // 流的 spill 文件——runner 必须优先采用 spill 文件。
     const fake: SubprocessLike = {
       spawn: () => ({
         done: Promise.resolve({ exitCode: 0, signal: null }),
@@ -116,7 +116,7 @@ describe('createGitRunner', () => {
     const fake: SubprocessLike = {
       spawn: (spec) => {
         spawnedSignal = spec.signal
-        // The host throws on an already-aborted signal before spawning.
+        // host 对已中止的 signal 会在 spawn 之前抛错。
         if (spec.signal?.aborted === true) {
           return { done: Promise.reject(new Error('aborted before spawn')), collected: {} }
         }
@@ -136,14 +136,64 @@ describe('createGitRunner', () => {
     expect(spawnedSignal?.aborted).toBe(true)
     expect(result.timedOut).toBe(true)
   })
+
+  it('closes stdin for git commands (fd0 → /dev/null)', async () => {
+    let spawnedStdin: unknown
+    const fake: SubprocessLike = {
+      spawn: (spec) => {
+        spawnedStdin = spec.stdio.stdin
+        return {
+          done: Promise.resolve({ exitCode: 0, signal: null }),
+          collected: {
+            stdout: { readFrom: () => ({ text: '', lossy: false }) },
+            stderr: { readFrom: () => ({ text: '', lossy: false }) },
+          },
+        }
+      },
+    }
+    await createGitRunner(fake, 5000, 1024).run(['git', 'status'], { cwd: '/tmp' })
+    expect(spawnedStdin).toBe('ignore')
+  })
+
+  it('maps a synchronous spawn abort (pre-aborted signal) to timedOut', async () => {
+    // dsh 的 provider 在 signal 已中止时**同步**抛 AbortError
+    // (subprocess-local/src/spawn.ts:164-178)。不接住的话,客户端取消会被
+    // runCommand 误报成 git-unavailable。
+    const fake: SubprocessLike = {
+      spawn: () => {
+        const error = new Error('aborted before spawn: user cancel')
+        error.name = 'AbortError'
+        throw error
+      },
+    }
+    const runner = createGitRunner(fake, 5000, 1024)
+    const aborted = new AbortController()
+    aborted.abort()
+    const result = await runner.run(['git', 'status'], { cwd: '/tmp', signal: aborted.signal })
+    expect(result).toEqual({ exitCode: null, stdout: '', stderr: '', timedOut: true, stdoutLossy: false })
+  })
+
+  it('rethrows a synchronous spawn failure when not aborted (git-unavailable path)', async () => {
+    const fake: SubprocessLike = {
+      spawn: () => {
+        throw new Error('spawn git ENOENT')
+      },
+    }
+    await expect(createGitRunner(fake, 5000, 1024).run(['git', 'status'], { cwd: '/tmp' })).rejects.toThrow('spawn git ENOENT')
+  })
 })
 
-/** Minimal SubprocessLike for runner-level behavior tests. */
+/** runner 层行为测试用的最小 SubprocessLike。 */
 interface SubprocessLike {
   spawn(spec: {
     argv: readonly string[]
     cwd: string
-    stdio: { stdout: { collect: { maxBytes: number } }; stderr: { collect: { maxBytes: number } } }
+    stdio: {
+      /** git 命令必须关掉 stdin(fd0 → /dev/null),否则等输入的命令会挂到超时。 */
+      stdin?: 'ignore'
+      stdout: { collect: { maxBytes: number } }
+      stderr: { collect: { maxBytes: number } }
+    }
     graceMs: number
     signal?: AbortSignal
   }): {

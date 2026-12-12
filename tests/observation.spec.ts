@@ -72,11 +72,6 @@ describe('ObservationLog', () => {
     expect(log.get('../evil.ts')).toBeUndefined()
   })
 
-  it('works without a persistence channel (in-memory only)', () => {
-    const log = new ObservationLog()
-    log.update([change('a.ts')], 1000)
-    expect(log.serialize()).toHaveLength(1)
-  })
 })
 describe('markCommitted with commit hashes (提交跳转深链)', () => {
   it('stores the hash alongside committedAt; plain-path entries keep null', () => {

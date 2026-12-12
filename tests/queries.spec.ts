@@ -26,6 +26,7 @@ function depsFor(cwd: string): SnapshotDeps {
     fs: { realpath, stat },
     sessions: {
       liveCwd: () => cwd,
+      liveKnown: () => true,
       persistedMeta: async () => ({ cwd }),
     },
   }
@@ -33,7 +34,7 @@ function depsFor(cwd: string): SnapshotDeps {
 
 const request = (sessionId: string, query: GitQueryRequest['query']): GitQueryRequest => ({ sessionId, query })
 
-/** Three commits with known subjects; returns the dir. */
+/** 三个提交、subject 已知;返回仓库目录。 */
 async function repoWithCommits(): Promise<string> {
   const dir = await tempDir()
   await gitInit(dir)
@@ -49,7 +50,7 @@ async function repoWithCommits(): Promise<string> {
   return dir
 }
 
-/** A repo with a merge commit (branch + merge), suitable for graph verification. */
+/** 带合并提交(branch + merge)的仓库,适合验证图数据。 */
 async function repoWithMerge(): Promise<string> {
   const dir = await tempDir()
   await gitInit(dir)
@@ -58,7 +59,7 @@ async function repoWithMerge(): Promise<string> {
   git(dir, 'add', '.')
   git(dir, 'commit', '-m', 'feature commit')
   git(dir, 'checkout', '-q', 'main')
-  // Advance main so the merge is not fast-forward → creates a real merge commit.
+  // 推进 main,使合并不是 fast-forward → 产生真正的 merge commit。
   await writeFile(join(dir, 'm.txt'), 'main advance\n')
   git(dir, 'add', '.')
   git(dir, 'commit', '-m', 'main advance')
@@ -107,7 +108,7 @@ describe('runQuery — history', () => {
     expect(result.ok).toBe(true)
     if (!result.ok || result.value.kind !== 'history') return
     const commits = result.value.commits
-    // All non-root commits should have 1+ parents; root has empty parents.
+    // 所有非 root 提交都应至少有 1 个 parent;root 的 parents 为空。
     expect(commits[0]?.parents).toHaveLength(1) // third → second
     expect(commits[commits.length - 1]?.parents).toEqual([]) // initial = root
   })
@@ -117,7 +118,7 @@ describe('runQuery — history', () => {
     const result = await runQuery(depsFor(dir), CONFIG, request('s1', { kind: 'history', limit: 10, skip: 0 }))
     expect(result.ok).toBe(true)
     if (!result.ok || result.value.kind !== 'history') return
-    // The merge commit should have 2 parents.
+    // 该合并提交应有 2 个 parent。
     const merge = result.value.commits.find((c) => c.subject === 'merge feature')
     expect(merge).toBeDefined()
     expect(merge!.parents.length).toBe(2)
@@ -346,7 +347,7 @@ describe('runQuery — branches', () => {
     expect(result.value.current).toBe('feature/x')
     expect(result.value.local.map((b) => b.name).sort()).toEqual(['feature/x', 'main'])
     expect(result.value.remote.some((b) => b.name === 'origin/main')).toBe(true)
-    // The symbolic origin/HEAD row is filtered out.
+    // 符号引用 origin/HEAD 行被过滤掉。
     expect(result.value.remote.some((b) => b.name === 'origin/HEAD')).toBe(false)
   })
 

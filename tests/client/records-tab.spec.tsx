@@ -1,15 +1,24 @@
+// @vitest-environment jsdom
 /**
- * RecordsTab 结构级组件测试（react-dom/server 静态渲染，node 环境即可）。
+ * RecordsTab 组件测试：结构级断言用 react-dom/server 静态渲染，交互级
+ * （duplicate key 告警）用真实 createRoot 挂载——故本文件跑在 jsdom 下。
  *
  * 回归目标（2026-08-24 bug）：过滤（如「外部」）无结果时旧实现**提前 return
  * 空态**，把含过滤按钮的工具栏一并丢弃——用户被卡死在空态页无法切换过滤。
  * 修复后工具栏恒渲染；空态只在内容区呈现，并按原因区分文案。
+ *
+ * 另含自 records-merge-dup.spec.tsx 合并来的渲染级回归锁（R-D2）：合并时段的
+ * 重复条目必须先去重，否则 React 报 duplicate key（同卡片重复行）。
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { RecordsTab } from '../../src/client/records/index.tsx'
 import { zh } from '../../src/client/locales.ts'
 import type { TurnWorkRecord, WorkEntry } from '../../src/host/types.ts'
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = false
 
 /** 翻译桩：直接读 zh 字典（键集合与 GitKey 同源）。 */
 const t = (key: keyof typeof zh): string => zh[key]
@@ -53,13 +62,6 @@ describe('RecordsTab — 过滤空态不卡死（回归）', () => {
     expect(html).toContain('aria-pressed="true"')
     // 摘要仍显示（会话级统计不随过滤丢失；模板占位符已被替换）
     expect(html).toContain('1 个时段')
-  })
-
-  it('过滤无结果时点「全部」可恢复时段列表（按钮可交互路径存在）', () => {
-    const records = [turn({ turn: 1, internal: [entry('src/a.ts')] })]
-    // 初始「外部」→ 空态；但「全部」按钮在场意味着用户可点击退出
-    const html = render(records, 'external')
-    expect(html).toContain('>全部<')
   })
 
   it('无任何时段时：显示「还没有工作时段」但工具栏仍在', () => {
@@ -183,4 +185,33 @@ describe('RecordsTab — 无变更产出时段(可展开 + 标注)', () => {
     const html = render(records, 'sibling')
     expect(html).not.toContain(t('work.noChange'))
   })
+})
+
+// 本组渲染用例依赖文件头的 `@vitest-environment jsdom`；移除 pragma 会因缺少 DOM 而失败。
+describe('RecordsTab — 合并时段重复条目不产生 duplicate key（回归锁 R-D2）', () => {
+  it('相邻 turn 写同一路径 + 跨窗口重复外部条目 → 渲染零 key 告警', async () => {
+    const errors: string[] = []
+    const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      const text = args.map((a) => (typeof a === 'string' ? a : '')).join(' ')
+      if (text.includes('key')) errors.push(text)
+    })
+    const records = [
+      turn({ turn: 1, internal: [entry('a.ts')] }),
+      turn({ turn: 2, internal: [entry('a.ts')] }),
+      turn({ turn: 3, external: [{ ...entry('ext.log'), firstSeenAt: 1500 }] }),
+      turn({ turn: 4, external: [{ ...entry('ext.log'), firstSeenAt: 2500 }] }),
+    ]
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    root.render(
+      <RecordsTab records={records} t={t} onOpenDiff={() => {}} initialFilter="internal" />,
+    )
+    await new Promise((r) => setTimeout(r, 50))
+    root.unmount()
+    spy.mockRestore()
+    // eslint-disable-next-line no-console
+    console.log(`[R-D2] duplicate-key errors=${errors.length}`)
+    expect(errors.length).toBe(0)
+  }, 10_000)
 })

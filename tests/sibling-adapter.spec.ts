@@ -8,23 +8,34 @@ import { collectSiblingWrites } from '../src/adapters/dsh/sibling-adapter.ts'
 import type { SessionsLike } from '../src/adapters/dsh/subagent-adapter.ts'
 import type { SessionLike } from '../src/adapters/dsh/session-log.ts'
 
-/** 事件工厂:seed 之前是父历史,之后是该会话自己的工作。 */
+/** 事件工厂:tagged `session/end-seed` 之前是父历史,之后是该会话自己的工作。 */
 function sessionWith(turn: number, calls: Array<[seq: number, name: string, args: string]>, opts: { seedSeq?: number } = {}): SessionLike {
   const seed = opts.seedSeq ?? 1
   const events = [
-    { type: 'session/end-seed', seq: seed, time: 1, data: {} },
+    { type: 'session/end-seed', seq: seed, time: 1, data: { inherited: true as const } },
     { type: 'turn/start', seq: seed + 1, time: 10, data: { turn } },
     ...calls.map(([seq, name, arguments_], index) => ({
       type: 'tool/call', seq, time: 20 + index, data: { turn, callId: `c${index}`, name, arguments: arguments_ },
     })),
   ]
-  return { events, seq: seed + 2 + calls.length }
+  return { seq: seed + 2 + calls.length, snapshotEvents: () => events }
 }
 
-function sessionsOf(entries: Array<{ id: string; cwd?: string; meta?: Record<string, unknown> }>, live: Record<string, SessionLike>): SessionsLike {
+/** 0.2.2-rc.5 的 session 头是扁平的(origin/parentSession 直接挂在 header 上)。 */
+function sessionsOf(
+  entries: Array<{ id: string; cwd?: string; origin?: 'subagent'; parentSession?: string }>,
+  live: Record<string, SessionLike>,
+): SessionsLike {
   return {
     get: (id) => live[id],
-    list: () => entries.map((entry) => ({ id: entry.id, header: { ...(entry.cwd === undefined ? {} : { cwd: entry.cwd }), ...(entry.meta === undefined ? {} : { meta: entry.meta }) } })),
+    list: () => entries.map((entry) => ({
+      id: entry.id,
+      header: {
+        ...(entry.cwd === undefined ? {} : { cwd: entry.cwd }),
+        ...(entry.origin === undefined ? {} : { origin: entry.origin }),
+        ...(entry.parentSession === undefined ? {} : { parentSession: entry.parentSession }),
+      },
+    })),
   }
 }
 
@@ -49,8 +60,8 @@ describe('collectSiblingWrites', () => {
     const sessions = sessionsOf(
       [
         { id: 'self', cwd: ROOT },
-        { id: 'sub', cwd: ROOT, meta: { origin: 'subagent', parentSession: 'self' } },
-        { id: 'grandsub', cwd: ROOT, meta: { origin: 'subagent', parentSession: 'sub' } },
+        { id: 'sub', cwd: ROOT, origin: 'subagent', parentSession: 'self' },
+        { id: 'grandsub', cwd: ROOT, origin: 'subagent', parentSession: 'sub' },
         { id: 'sib', cwd: ROOT },
       ],
       {
@@ -148,5 +159,73 @@ describe('collectSiblingWrites — cwd 匹配(P3-6:realpath 归一 + 子目录)'
       realpath: async () => { throw new Error('ENOENT') },
     })
     expect(writes.size).toBe(0)
+  })
+})
+
+/**
+ * 一个「既在 sessions.list() 里、又能被 sessions.get() 取到」的会话条目:
+ * 0.2.2-rc.5 的 `list()` 返回 `Session` 本体,因此条目自身带 snapshotEvents。
+ */
+function liveEntry(id: string, cwd: string, calls: Array<[seq: number, name: string, args: string]>, changes: Array<[seq: number, cwd: string]> = []): SessionLike & { id: string } {
+  const events = [
+    ...changes.map(([seq, to]) => ({ type: 'working-directory/change', seq, time: 5, data: { cwd: to } })),
+    { type: 'session/end-seed', seq: 100, time: 10, data: { inherited: true as const } },
+    ...calls.map(([seq, name, arguments_], index) => ({
+      type: 'tool/call', seq, time: 20 + index, data: { turn: 1, callId: `c${index}`, name, arguments: arguments_ },
+    })),
+  ]
+  return { id, seq: events.length, header: { cwd }, snapshotEvents: () => events }
+}
+
+describe('collectSiblingWrites — 兄弟侧 cwd 与自身侧同口径(M2)', () => {
+  it('ignores a sibling that cd\'d out of the workspace (header.cwd is stale)', async () => {
+    // 创建于本仓库、之后 cd 到别的仓库:只看 header.cwd 会误纳为兄弟,
+    // 把它的外部写入错标成 sibling(三分语义最错的桶之一)。
+    const sib = liveEntry('sib', ROOT, [[101, 'write', JSON.stringify({ file_path: 'x.ts' })]], [[1, '/other/repo']])
+    const sessions: SessionsLike = {
+      get: (id) => (id === 'sib' ? sib : undefined),
+      list: () => [{ id: 'self', header: { cwd: ROOT } }, sib],
+    }
+    expect((await collectSiblingWrites('self', sessions, ROOT, undefined)).size).toBe(0)
+  })
+
+  it('includes a sibling that cd\'d into a subdirectory of the workspace', async () => {
+    // 创建于仓库外、之后 cd 进本仓库:currentWorkingDirectory 折叠后应判为兄弟,
+    // 否则其写入既不算 self internal 也不算 sibling,全落「外部(人工)」。
+    const sib = liveEntry('sib', '/other/repo', [[101, 'write', JSON.stringify({ file_path: 'pkg.ts' })]], [[1, `${ROOT}/packages/app`]])
+    const sessions: SessionsLike = {
+      get: (id) => (id === 'sib' ? sib : undefined),
+      list: () => [{ id: 'self', header: { cwd: ROOT } }, sib],
+    }
+    expect([...(await collectSiblingWrites('self', sessions, ROOT, undefined))]).toEqual(['pkg.ts'])
+  })
+})
+
+describe('collectSiblingWrites — 外部会话读日志失败只跳过自己(M3)', () => {
+  it('skips a sibling whose log read throws and keeps the healthy ones', async () => {
+    const good = liveEntry('good', ROOT, [[101, 'write', JSON.stringify({ file_path: 'good.ts' })]])
+    // ① 折 cwd 时抛错(条目自带 snapshotEvents)
+    const badCwd = {
+      id: 'bad-cwd',
+      header: { cwd: ROOT },
+      snapshotEvents: () => { throw new Error('cwd fold unavailable') },
+    }
+    // ② 候选判定不抛,读自有日志时抛错(live 会话的 snapshotEvents 坏)
+    const badLive: SessionLike = {
+      seq: 1,
+      header: { cwd: ROOT },
+      snapshotEvents: () => { throw new Error('session log unavailable') },
+    }
+    const sessions: SessionsLike = {
+      get: (id) => (id === 'good' ? good : id === 'bad-live' ? badLive : undefined),
+      list: () => [
+        { id: 'self', header: { cwd: ROOT } },
+        good,
+        badCwd,
+        { id: 'bad-live', header: { cwd: ROOT } },
+      ],
+    }
+    // 不得抛:一个坏兄弟会话不能把当前会话的记录查询打崩。
+    expect([...(await collectSiblingWrites('self', sessions, ROOT, undefined))]).toEqual(['good.ts'])
   })
 })

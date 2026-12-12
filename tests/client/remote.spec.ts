@@ -7,7 +7,7 @@ import {
 } from '../../src/client/remote.ts'
 import type { GitAction, GitActionResult, GitSnapshot, GitSnapshotResult, GitStorageReadResult, GitStorageWriteResult, GraphCommit } from '../../src/host/types.ts'
 
-/** A host-typed sample snapshot — the hand-written schemas must accept it. */
+/** 一份 host 类型化样例快照——手写 schema 必须能接受它。 */
 function sampleSnapshot(overrides: Partial<GitSnapshot> = {}): GitSnapshot {
   return {
     root: '/repo', branch: 'main', head: 'abc1234', unborn: false, dirty: true,
@@ -118,9 +118,9 @@ describe('gitInfoRemote contribution', () => {
     if (descriptor === undefined) throw new Error('missing descriptor')
     const parameter = descriptor.parameters[0]
     if (parameter === undefined) throw new Error('missing parameter')
-    const request = parameter.codec.schema.parse({ sessionId: 's1' })
+    const request = parameter.codec.create().parse({ sessionId: 's1' })
     expect(request).toEqual({ sessionId: 's1' })
-    const ok = descriptor.result.schema.parse({ ok: true, value: sampleSnapshot() })
+    const ok = descriptor.result.create().parse({ ok: true, value: sampleSnapshot() })
     expect(ok).toMatchObject({ ok: true })
   })
 })
@@ -178,9 +178,9 @@ describe('gitInfoRemote run endpoint', () => {
     if (runDescriptor === undefined) throw new Error('missing run descriptor')
     const parameter = runDescriptor.parameters[0]
     if (parameter === undefined) throw new Error('missing parameter')
-    const request = parameter.codec.schema.parse({ sessionId: 's1', action: { kind: 'commit', message: 'fix' } })
+    const request = parameter.codec.create().parse({ sessionId: 's1', action: { kind: 'commit', message: 'fix' } })
     expect(request).toMatchObject({ sessionId: 's1' })
-    const ok = runDescriptor.result.schema.parse({ ok: true, snapshot: sampleSnapshot() })
+    const ok = runDescriptor.result.create().parse({ ok: true, snapshot: sampleSnapshot() })
     expect(ok).toMatchObject({ ok: true })
   })
 
@@ -189,7 +189,7 @@ describe('gitInfoRemote run endpoint', () => {
     // reject → client 把可预期业务错误改写为晦涩 git-error，友好化失效。
     const runDescriptor = gitInfoRemote.descriptors[1]
     if (runDescriptor === undefined) throw new Error('missing run descriptor')
-    const failure = runDescriptor.result.schema.parse({
+    const failure = runDescriptor.result.create().parse({
       ok: false,
       error: { code: 'local-changes-block', message: 'error: Your local changes ... would be overwritten by checkout ... Aborting' },
     })

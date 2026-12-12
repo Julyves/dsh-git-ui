@@ -24,7 +24,7 @@ const CONFIG: GitStatusConfig = {
   defaultRefreshIntervalMs: 30_000,
 }
 
-/** Programmable runner for failure-path tests. */
+/** 可编程 runner,用于失败路径测试。 */
 class FakeRunner {
   private readonly queue: Map<string, GitRunResult> = new Map()
   throwOn: string[] = []
@@ -42,21 +42,23 @@ class FakeRunner {
   }
 }
 
-/** Session lookup pointing every session at one fixed cwd. */
+/** 会话查找:把每个会话都指向同一个固定 cwd。 */
 function fixedSession(cwd: string | undefined): SessionLookup {
   return {
     liveCwd: () => cwd,
+    liveKnown: () => cwd !== undefined,
     persistedMeta: async () => (cwd === undefined ? { cwd: undefined } : { cwd }),
   }
 }
 
-/** Missing session: no live entry and no persisted record. */
+/** 缺失会话:既无 live 条目、也无持久化记录。 */
 const MISSING_SESSION: SessionLookup = {
   liveCwd: () => undefined,
+  liveKnown: () => false,
   persistedMeta: async () => undefined,
 }
 
-/** Build real deps over the real git binary with an optional fake runner. */
+/** 在真实 git 二进制之上构建真实 deps,可选用 fake runner。 */
 function depsFor(
   cwd: string | undefined,
   sessions: SessionLookup = fixedSession(cwd),
@@ -88,6 +90,19 @@ describe('snapshotForSession — failure codes', () => {
 
   it('returns cwd-unavailable when the session has no cwd', async () => {
     const result = await snapshotForSession(depsFor(undefined), CONFIG, 's1')
+    expect(result).toEqual({ ok: false, error: { code: 'cwd-unavailable', sessionId: 's1' } })
+  })
+
+  it('returns cwd-unavailable (not session-not-found) for a live session with unknown cwd', async () => {
+    // live 会话没有 cwd 时必须报「有会话但目录未知」:它既不是
+    // session-not-found(会话确实在内存里),也不该回落到持久化记录
+    // (可能尚未落盘,且不是这次请求的权威来源)。
+    const liveWithoutCwd: SessionLookup = {
+      liveCwd: () => undefined,
+      liveKnown: () => true,
+      persistedMeta: async () => ({ cwd: '/persisted/elsewhere' }),
+    }
+    const result = await snapshotForSession(depsFor(undefined, liveWithoutCwd), CONFIG, 's1')
     expect(result).toEqual({ ok: false, error: { code: 'cwd-unavailable', sessionId: 's1' } })
   })
 
@@ -145,7 +160,7 @@ describe('snapshotForSession — failure codes', () => {
     const fake = new FakeRunner()
     fake.on(['git', 'rev-parse', '--show-toplevel'], { exitCode: 0, stdout: `${dir}\n`, stderr: '', timedOut: false, stdoutLossy: false })
     fake.on(['git', 'branch', '--show-current'], { exitCode: 0, stdout: 'main\n', stderr: '', timedOut: false, stdoutLossy: false })
-    // HEAD read fails (exit 128, e.g. corrupt repo) — NOT a timeout, NOT unborn.
+    // HEAD 读取失败(exit 128,如仓库损坏)——既不是超时,也不是 unborn。
     fake.on(['git', 'rev-parse', '--short', 'HEAD'], { exitCode: 128, stdout: '', stderr: 'fatal: Needed a single revision', timedOut: false, stdoutLossy: false })
     fake.on(['git', 'status', '--porcelain=v1', '-z', '--branch', '--untracked-files=all'], { exitCode: 0, stdout: '## main\u0000', stderr: '', timedOut: false, stdoutLossy: false })
     fake.on(['git', 'log', '-n', '5', '--format=%H%x1f%h%x1f%s%x1f%an%x1f%aI'], { exitCode: 0, stdout: 'a'.repeat(40) + '\u001f' + 'aaaaaaa' + '\u001fsub\u001fA\u001f2026-01-01T00:00:00Z\n', stderr: '', timedOut: false, stdoutLossy: false })
@@ -203,8 +218,8 @@ describe('snapshotForSession — real repositories', () => {
     const result = await snapshotForSession(depsFor(dir), CONFIG, 's1')
     expect(result.ok).toBe(true)
     if (!result.ok) return
-    // git reports the toplevel through its own path resolution; macOS /var is
-    // a symlink to /private/var, so compare against the realpath.
+    // git 通过自己的路径解析上报 toplevel;macOS 上 /var 是
+    // 指向 /private/var 的符号链接,故与 realpath 比较。
     expect(result.value.root).toBe(await realpath(dir))
     expect(result.value.head).toMatch(/^[0-9a-f]{7,}$/)
     expect(result.value.recentCommits).toHaveLength(1)

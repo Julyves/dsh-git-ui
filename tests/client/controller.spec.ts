@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GitController, type GitRemoteEnvelope, type GitRemoteLike } from '../../src/client/controller.ts'
 import type { GitActionResult, GitQueryResponse, GitSnapshot, GitSnapshotResult, GitStorageReadResult, GitStorageWriteResult, GitPresetResult } from '../../src/host/types.ts'
 
-/** Business-result helpers wrapped in the RPC envelope the gateway returns. */
+/** 把业务结果包进网关返回的 RPC 信封的辅助函数。 */
 const ok = (value: GitSnapshotResult): GitRemoteEnvelope<GitSnapshotResult> => ({ ok: true, value })
 const okResult = (s: GitSnapshot): GitRemoteEnvelope<GitSnapshotResult> => ok({ ok: true, value: s })
 const okRun = (value: GitActionResult): GitRemoteEnvelope<GitActionResult> => ({ ok: true, value })
 const okQuery = (value: Extract<GitQueryResponse, { ok: true }>['value']): GitRemoteEnvelope<GitQueryResponse> => ({ ok: true, value: { ok: true, value } })
 
-/** Programmable fake Remote namespace (returns the real RPC envelope shape). */
+/** 可编程的 fake Remote 命名空间(返回真实 RPC 信封形态)。 */
 class FakeRemote implements GitRemoteLike {
   calls = 0
   runCalls = 0
@@ -53,7 +53,7 @@ class FakeRemote implements GitRemoteLike {
     return Promise.resolve(next)
   }
 
-  /** Storage stubs: no-op success（控制器不消费；存储行为由 settings 测试覆盖）。 */
+  /** 存储桩：空操作返回成功（控制器不消费；存储行为由 settings 测试覆盖）。 */
   storageRead(): Promise<GitRemoteEnvelope<GitStorageReadResult>> {
     return Promise.resolve({ ok: true, value: { ok: true, value: null } })
   }
@@ -81,7 +81,7 @@ const UNAVAILABLE: GitSnapshotResult = { ok: false, error: { code: 'cwd-unavaila
 const NOT_A_REPO: GitSnapshotResult = { ok: false, error: { code: 'not-a-git-repo' } }
 const TIMEOUT: GitSnapshotResult = { ok: false, error: { code: 'timeout' } }
 
-/** Drain the microtask queue (fake timers intercept setTimeout, so no macrotasks). */
+/** 排空微任务队列(fake timers 拦截了 setTimeout,故不产生宏任务)。 */
 const tick = (): Promise<void> => Promise.resolve().then(() => Promise.resolve())
 
 describe('GitController', () => {
@@ -131,16 +131,16 @@ describe('GitController', () => {
     controller.ensure()
     await tick()
     expect(controller.getSnapshot()).toEqual({ state: 'no-cwd' })
-    // No probe before the 60s NO_CWD_POLL_MS window.
+    // 60s 的 NO_CWD_POLL_MS 窗口之前不探测。
     await vi.advanceTimersByTimeAsync(59_999)
     expect(remote.calls).toBe(1)
-    // First probe fires at 60s; still no cwd → stays no-cwd.
+    // 首次探测在 60s 触发;仍无 cwd → 保持 no-cwd。
     remote.enqueue(ok(UNAVAILABLE))
     await vi.advanceTimersByTimeAsync(1)
     await tick()
     expect(remote.calls).toBe(2)
     expect(controller.getSnapshot()).toEqual({ state: 'no-cwd' })
-    // A later probe finds a working directory → ready, normal polling resumes.
+    // 之后的探测找到了工作目录 → ready,恢复正常轮询。
     remote.enqueue(okResult(snapshot()))
     await vi.advanceTimersByTimeAsync(60_000)
     await tick()
@@ -159,7 +159,7 @@ describe('GitController', () => {
     await vi.advanceTimersByTimeAsync(1)
     await tick()
     expect(remote.calls).toBe(2)
-    // The next poll fires after another interval and consumes the queue.
+    // 下一次轮询在再一个间隔后触发并消费队列。
     remote.enqueue(okResult(snapshot({ refreshIntervalMs: 10_000 })))
     await vi.advanceTimersByTimeAsync(10_000)
     await tick()
@@ -236,7 +236,7 @@ describe('GitController', () => {
     controller.dispose()
     resolveSnapshot(okResult(snapshot()))
     await tick()
-    // The settled result must not flip the view after dispose.
+    // dispose 之后,已落定的结果不得再翻转视图。
     expect(controller.getSnapshot()).toEqual({ state: 'loading' })
     await vi.advanceTimersByTimeAsync(120_000)
     expect(remote.calls).toBe(1)
@@ -267,7 +267,7 @@ describe('GitController', () => {
     expect(result.ok).toBe(false)
     if (result.ok) return
     expect(result.error.code).toBe('git-error')
-    // The last ready snapshot stays visible (plus a background refresh kick).
+    // 最后一份 ready 快照仍然可见(外加一次后台刷新触发)。
     const view = controller.getSnapshot()
     expect(view.state).toBe('ready')
     if (view.state === 'ready') expect(view.snapshot.dirty).toBe(false)
@@ -281,7 +281,7 @@ describe('GitController', () => {
     await tick()
     remote.enqueueRun(okRun({ ok: true, snapshot: snapshot() }))
     const runPromise = controller.run({ kind: 'stage-all' })
-    // Still queued while the refresh is in flight.
+    // refresh 仍在进行中时,该操作仍在排队。
     expect(remote.runCalls).toBe(0)
     resolveSnapshot(okResult(snapshot()))
     const result = await runPromise
@@ -300,7 +300,7 @@ describe('GitController', () => {
     expect(outcome.value.kind).toBe('branches')
     if (outcome.value.kind !== 'branches') return
     expect(outcome.value.current).toBe('main')
-    // The snapshot view is unchanged by a query.
+    // 查询不会改变快照视图。
     expect(controller.getSnapshot()).toMatchObject({ state: 'ready' })
     expect(remote.queryCalls).toBe(1)
   })

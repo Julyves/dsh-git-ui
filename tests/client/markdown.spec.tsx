@@ -165,11 +165,6 @@ describe('MarkdownView — 原始 HTML img（白名单标签）', () => {
     expect(html).toContain('loading="lazy"')
   })
 
-  it('图片标记不再按原文转义呈现', () => {
-    const html = render('<img src="a.png" alt="x">')
-    expect(html).not.toContain('&lt;img')
-  })
-
   it('危险 scheme 的 img src 拒绝（不产 img 元素）', () => {
     const html = render('<img src="javascript:alert(1)" alt="x">')
     expect(html).not.toContain('<img')

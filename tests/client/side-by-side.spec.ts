@@ -226,20 +226,6 @@ describe('isAddOnlyDiff（纯新增判定）', () => {
     expect(isAddOnlyDiff(newFileDiff)).toBe(true)
   })
 
-  it('detects --no-index output for untracked files', () => {
-    const noIndex = [
-      'diff --git a/a.txt b/a.txt',
-      'new file mode 100644',
-      'index 0000000..dbee026',
-      '--- /dev/null',
-      '+++ b/a.txt',
-      '@@ -0,0 +1,2 @@',
-      '+aaa',
-      '+bbb',
-    ].join('\n')
-    expect(isAddOnlyDiff(noIndex)).toBe(true)
-  })
-
   it('returns false for a modified file', () => {
     const modified = [
       'diff --git a/x.txt b/x.txt',

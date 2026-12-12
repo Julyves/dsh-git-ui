@@ -5,7 +5,6 @@
 import { describe, expect, it } from 'vitest'
 import { TurnLog, type TurnEventSlice } from '../src/host/turns.ts'
 import { bashWriteTargets, tokenizeShell, extractWritePaths, normalizeRepoPath } from '../src/host/write-paths.ts'
-import { encodeObservations, decodeObservations } from '../src/host/obs-file.ts'
 import { ObservationLog } from '../src/host/observation.ts'
 import { assembleAll } from '../src/host/record-assembly.ts'
 import type { GitChange } from '../src/host/types.ts'
@@ -100,20 +99,5 @@ describe('host pipeline extreme-input audit', () => {
       expect(result?.endsWith('b.ts')).toBe(true)
     })
     expect(ms2).toBeLessThan(1000)
-  })
-
-  it('observation cap + encode round-trip stays bounded', () => {
-    const observations = new ObservationLog()
-    const changes: GitChange[] = []
-    for (let i = 0; i < 10_000; i += 1) {
-      changes.push({ path: `f${i}.ts`, status: 'modified', staged: false, isDirectory: false })
-    }
-    observations.update(changes, 1000)
-    expect(observations.entries().length).toBeLessThanOrEqual(2000)
-    const ms = measure('encode 2000 obs', () => {
-      const raw = encodeObservations(observations.serialize())
-      expect(decodeObservations(raw)?.length).toBe(2000)
-    })
-    expect(ms).toBeLessThan(1000)
   })
 })

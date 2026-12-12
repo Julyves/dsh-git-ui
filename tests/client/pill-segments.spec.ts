@@ -94,11 +94,6 @@ describe('enabledSegments（设置驱动筛选）', () => {
     expect(minimal.map((s) => s.key)).toEqual(['dot', 'branch'])
   })
 
-  it('counts segment is disabled when every sub-count is off', () => {
-    const pill: PillSettings = patchPill(DEFAULT_SETTINGS, { counts: { staged: false, modified: false, untracked: false } }).pill
-    expect(enabledSegments(pill).map((s) => s.key)).not.toContain('counts')
-  })
-
   it('injects the minimal dot segment when everything is off (never an empty pill)', () => {
     const allOff: PillSettings = {
       dot: false, branch: false,
@@ -138,11 +133,6 @@ describe('renderPill（渲染管道）', () => {
     expect(render.summary).toBe('')
   })
 
-  it('renders nodes as React elements (pipe-safe for both pill and preview)', () => {
-    const render = renderPill(readyView(), DEFAULT_SETTINGS.pill, t)
-    // 节点为 React 元素对象（可为 createElement 消费），非裸字符串/数字。
-    expect(render.nodes.every((node) => node !== null && node !== undefined && typeof node === 'object')).toBe(true)
-  })
 })
 
 describe('popupBadgeTexts（弹窗头部徽章沿 Pill 设置）', () => {

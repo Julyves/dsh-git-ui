@@ -21,19 +21,20 @@ afterEach(async () => {
 
 const CONFIG = normalizeConfig(undefined)
 
-/** Build deps over the real git binary for a session rooted at `cwd`. */
+/** 为根在 `cwd` 的会话构建基于真实 git 二进制的 deps。 */
 function depsFor(cwd: string): SnapshotDeps {
   return {
     run: createGitRunner(realSubprocess(), CONFIG.timeoutMs, CONFIG.maxStatusBytes),
     fs: { realpath, stat },
     sessions: {
       liveCwd: () => cwd,
+      liveKnown: () => true,
       persistedMeta: async () => ({ cwd }),
     },
   }
 }
 
-/** Dirty a repo: modify a tracked file, add a new tracked file, and create an untracked file. */
+/** 弄脏仓库:修改已跟踪文件、新增一个将被跟踪的新文件,并创建一个未跟踪文件。 */
 async function makeDirty(dir: string): Promise<void> {
   await writeFile(join(dir, 'readme.txt'), 'changed\n')
   await writeFile(join(dir, 'new.txt'), 'hello\n')
@@ -137,8 +138,8 @@ describe('runAction — discard', () => {
     const result = await runAction(depsFor(dir), CONFIG, request('s1', { kind: 'discard-all' }))
     expect(result.ok).toBe(true)
     if (!result.ok) return
-    // readme.txt restored; new.txt (was staged added) returns to untracked;
-    // untracked.txt untouched — both stay as untracked files.
+    // readme.txt 已还原;new.txt(此前以 staged 新增)回到 untracked;
+    // untracked.txt 未动——两者都是未跟踪文件。
     expect(result.snapshot).toMatchObject({ staged: 0, modified: 0, untracked: 2 })
     expect(result.snapshot.changes.map((c) => c.path).sort()).toEqual(['new.txt', 'untracked.txt'])
   })
@@ -167,7 +168,7 @@ describe('runAction — commit', () => {
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.snapshot.lastCommit?.subject).toBe('partial')
-    // Only readme.txt was committed; new.txt and untracked.txt remain.
+    // 只提交了 readme.txt;new.txt 与 untracked.txt 仍未提交。
     expect(result.snapshot.changes.map((c) => c.path).sort()).toEqual(['new.txt', 'untracked.txt'])
   })
 
@@ -269,7 +270,7 @@ describe('runAction — failure codes', () => {
     const fake = {
       run(argv: readonly string[], _opts: { cwd: string }): Promise<GitRunResult> {
         if (argv[1] === 'add') return Promise.resolve({ exitCode: null, stdout: '', stderr: '', timedOut: true, stdoutLossy: false })
-        // Delegate everything else to a live runner so workspace resolution works.
+        // 其余命令交给真实 runner,以便工作区解析能生效。
         return createGitRunner(realSubprocess(), CONFIG.timeoutMs, CONFIG.maxStatusBytes).run(argv, _opts)
       },
     }
@@ -311,7 +312,7 @@ describe('runAction — branches', () => {
   it('classifies a dirty-tree checkout collision as local-changes-block (friendly alert)', async () => {
     const dir = await tempDir()
     await gitInit(dir)
-    // Give `other` divergent content so the checkout really conflicts.
+    // 给 `other` 分支写入不同内容,让 checkout 真正冲突。
     git(dir, 'checkout', '-b', 'other')
     await writeFile(join(dir, 'readme.txt'), 'other version\n')
     git(dir, 'add', '.')

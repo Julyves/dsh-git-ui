@@ -1,14 +1,14 @@
 /**
- * Test helpers: temporary git repositories driven by the real `git` binary,
- * plus a node child_process adapter for the structural SubprocessLike face
- * used by createGitRunner.
+ * 测试辅助:由真实 `git` 二进制驱动的临时 git 仓库,
+ * 外加一个 node child_process 适配器,提供 createGitRunner 所用的
+ * 结构化 SubprocessLike 面。
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-/** Run git synchronously in a directory; returns stdout or throws with stderr. */
+/** 在指定目录中同步运行 git;返回 stdout,失败时抛出带 stderr 的错误。 */
 export function git(dir: string, ...args: string[]): string {
   const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' })
   if (result.status !== 0) {
@@ -17,18 +17,18 @@ export function git(dir: string, ...args: string[]): string {
   return result.stdout ?? ''
 }
 
-/** Run git synchronously returning the raw outcome (for exit-code expectations). */
+/** 同步运行 git 并返回原始结果(供断言退出码使用)。 */
 export function gitStatus(dir: string, ...args: string[]): { status: number | null; stdout: string; stderr: string } {
   const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' })
   return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '' }
 }
 
-/** Create a temp directory and return its absolute path. */
+/** 创建临时目录并返回其绝对路径。 */
 export async function makeTempDir(prefix = 'dsh-git-ui-test-'): Promise<string> {
   return mkdtemp(join(tmpdir(), prefix))
 }
 
-/** Initialize a git repository with a local identity, optionally with an initial commit. */
+/** 初始化 git 仓库并配置本地身份,可选生成一次初始提交。 */
 export async function gitInit(dir: string, { commit = true, initialFile = 'readme.txt' } = {}): Promise<void> {
   await mkdir(dir, { recursive: true })
   git(dir, 'init', '-b', 'main')
@@ -41,7 +41,7 @@ export async function gitInit(dir: string, { commit = true, initialFile = 'readm
   }
 }
 
-/** Create a bare remote, add it as origin, and push main to it. Returns the remote path. */
+/** 创建裸远程仓库,添加为 origin 并把 main 推送上去。返回该远程路径。 */
 export async function addBareRemote(dir: string, remoteName = 'origin'): Promise<string> {
   const remote = await mkdtemp(join(tmpdir(), 'dsh-git-ui-remote-'))
   await rm(remote, { recursive: true })
@@ -52,7 +52,7 @@ export async function addBareRemote(dir: string, remoteName = 'origin'): Promise
   return remote
 }
 
-/** Structural SubprocessLike handle over node:child_process. */
+/** 基于 node:child_process 的结构化 SubprocessLike 句柄。 */
 export interface CollectedHandle {
   readonly done: Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>
   readonly collected: {
@@ -72,7 +72,7 @@ export interface ChildSpawnSpec {
   readonly signal?: AbortSignal
 }
 
-/** A SubprocessLike backed by the real git binary (collect-mode capture). */
+/** 由真实 git 二进制支撑的 SubprocessLike(collect 模式捕获)。 */
 export function realSubprocess(): { spawn(spec: ChildSpawnSpec): CollectedHandle } {
   return {
     spawn(spec) {

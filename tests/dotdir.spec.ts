@@ -11,7 +11,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { createGitRunner } from '../src/host/git.ts'
-import { gitInit, makeTempDir, realSubprocess } from './helpers.ts'
+import { git, gitInit, makeTempDir, realSubprocess } from './helpers.ts'
 import { snapshotForSession, type GitStatusConfig, type SessionLookup, type SnapshotDeps } from '../src/host/core.ts'
 import { parseStatusOutput } from '../src/host/parser.ts'
 import { splitChangePath } from '../src/client/file-tree.ts'
@@ -29,6 +29,21 @@ afterEach(async () => {
   await Promise.all(temps.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
 })
 
+/**
+ * 环境隔离：开发者机器的**全局** git 配置可能带 `core.excludesFile`
+ * （例如 `~/.config/git/ignore` 里写了 `.agent/`），它对本测试建的临时仓库
+ * 同样生效，会把点目录从 `git status` 里隐藏掉，让「未跟踪」断言假红。
+ * 给临时仓库写一条**本地** `core.excludesFile` 覆盖（指向 `.git/` 下不存在的
+ * 路径，git 对缺失的 excludes 文件静默忽略），行为与干净 CI 一致；只影响本
+ * 仓库，不依赖 GIT_CONFIG_GLOBAL / XDG_CONFIG_HOME 等进程级环境变量。
+ */
+async function hermeticRepo(): Promise<string> {
+  const dir = await tempDir()
+  await gitInit(dir)
+  git(dir, 'config', 'core.excludesFile', join(dir, '.git', 'hermetic-excludes'))
+  return dir
+}
+
 const CONFIG: GitStatusConfig = {
   timeoutMs: 5000,
   maxStatusBytes: 4 * 1024 * 1024,
@@ -40,6 +55,7 @@ const CONFIG: GitStatusConfig = {
 function fixedSession(cwd: string | undefined): SessionLookup {
   return {
     liveCwd: () => cwd,
+    liveKnown: () => cwd !== undefined,
     persistedMeta: async () => (cwd === undefined ? { cwd: undefined } : { cwd }),
   }
 }
@@ -53,8 +69,7 @@ describe('dot-directory end-to-end (git status → parse → display split)', ()
   it('parser still marks a collapsed dot-dir entry as a directory (resilience)', async () => {
     // 直接用「无 -uall」命令（host 不再用此命令，但解析器作为公开导出须对
     // 折叠输出健壮）：`.agent/`、`sub/` 折叠为单条尾斜杠条目，须权威标记目录。
-    const dir = await tempDir()
-    await gitInit(dir)
+    const dir = await hermeticRepo()
     await mkdir(join(dir, '.agent'), { recursive: true })
     await writeFile(join(dir, '.agent', 'note.md'), 'hi\n')
     await mkdir(join(dir, 'sub'), { recursive: true })
@@ -90,8 +105,7 @@ describe('dot-directory end-to-end (git status → parse → display split)', ()
 
   it('treats a tracked plain file named like a dot-dir as a file', async () => {
     // `.agent` 若为普通文件（无尾斜杠），不应被误标记为目录。
-    const dir = await tempDir()
-    await gitInit(dir)
+    const dir = await hermeticRepo()
     await writeFile(join(dir, '.agent'), 'plain file\n')
 
     const runner = createGitRunner(realSubprocess(), 5000, 1024 * 1024)
@@ -107,8 +121,7 @@ describe('dot-directory end-to-end (git status → parse → display split)', ()
     // 根因回归：host 用 --untracked-files=all，强制枚举未跟踪目录内部文件。
     // 修复前：`.agent/` 折叠为单条 `?? .agent/`，note.md 从不进入变更清单。
     // 修复后：`.agent/note.md` 作为独立未跟踪文件出现，可对照、可暂存。
-    const dir = await tempDir()
-    await gitInit(dir)
+    const dir = await hermeticRepo()
     await mkdir(join(dir, '.agent'), { recursive: true })
     await mkdir(join(dir, '.agent', 'skills'), { recursive: true })
     await writeFile(join(dir, '.agent', 'note.md'), 'hi\n')

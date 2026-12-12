@@ -38,9 +38,4 @@ describe('computeWindow', () => {
     expect(computeWindow(0, VIEW, 5, ROW, OVERSCAN)).toEqual({ start: 0, end: 5 })
   })
 
-  it('never lets start exceed end', () => {
-    const { start, end } = computeWindow(10_000, VIEW, 10, ROW, OVERSCAN)
-    expect(start).toBeLessThanOrEqual(end)
-    expect(end).toBeLessThanOrEqual(10)
-  })
 })

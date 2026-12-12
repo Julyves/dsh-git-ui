@@ -117,6 +117,45 @@ describe('RecordStore', () => {
     expect(persistenceFor('s1').written ?? '').toContain('"p":"b.ts"')
   })
 
+  it('flushAll() returns a promise that awaits the actual writes (M5)', async () => {
+    // 卸载清理器若只「启动」落盘(fire-and-forget),宿主进程直接退出仍会丢
+    // 最后一个去抖窗口。这里用可控 gate 证明 flushAll 真的等在写盘上。
+    let released = false
+    const pending: Array<() => void> = []
+    const releaseAll = (): void => {
+      released = true
+      for (const resolve of pending.splice(0)) resolve()
+    }
+    let writeStarted = 0
+    let writeFinished = 0
+    const gated: ObservationPersistence = {
+      read: async () => null,
+      write: async () => {
+        writeStarted += 1
+        await new Promise<void>((resolve) => {
+          if (released) resolve()
+          else pending.push(resolve)
+        })
+        writeFinished += 1
+      },
+    }
+    const store = new RecordStore(() => gated, 0)
+    store.ensure('s1', probeNone) // 后台恢复也会置 dirty → 后续可能再写一次
+    store.observe('s1', [change('a.ts')], 1000)
+    const flushed = store.flushAll()
+    expect(flushed).toBeInstanceOf(Promise)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(writeStarted).toBeGreaterThan(0) // 已开始写盘
+    let settled = false
+    void flushed.then(() => { settled = true })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    // 写盘尚未完成 → flushAll 不得 resolve(旧实现返回 void,这里等不到 Promise)。
+    expect(settled).toBe(false)
+    releaseAll()
+    await flushed
+    expect(writeFinished).toBe(writeStarted) // 全部写盘完成才 resolve
+  })
+
   it('disposeSession flushes and releases state', async () => {
     const { persistenceFor } = memoryFactory()
     const store = new RecordStore(persistenceFor, 0)

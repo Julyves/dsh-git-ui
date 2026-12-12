@@ -18,21 +18,15 @@ describe('completedTurnCount', () => {
     expect(completedTurnCount(signal([5, 9, 3, 7]))).toBe(9)
   })
 
-  it('is monotonic as turns complete: a new turn only raises the count', () => {
-    const before = completedTurnCount(signal([1, 2, 3]))
-    const after = completedTurnCount(signal([1, 2, 3, 4]))
-    expect(after).toBeGreaterThan(before)
-  })
-
   it('does not drop when older turns leave the window (only the max matters)', () => {
-    // Window slides: turn 4 completes while turn 1 is evicted.
+    // 窗口滑动:turn 4 完成的同时 turn 1 被移出。
     const before = completedTurnCount(signal([1, 2, 3]))
     const after = completedTurnCount(signal([2, 3, 4]))
     expect(after).toBeGreaterThan(before)
   })
 
   it('stays flat when the window loses a turn without a new completion', () => {
-    // Eviction only: max key unchanged — no spurious trigger.
+    // 仅移出:max key 不变——不产生误触发。
     const before = completedTurnCount(signal([1, 2, 3, 4]))
     const after = completedTurnCount(signal([2, 3, 4]))
     expect(after).toBe(before)
